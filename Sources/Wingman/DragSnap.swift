@@ -46,6 +46,8 @@ final class DragSnap {
     func mouseDragged(to point: CGPoint, flags: CGEventFlags) {
         lastPoint = point
         guard downPoint != nil, !inMissionControl, Settings.shared.dragSnap else { return }
+        // Find the window while the pointer is still on it, so pressing ⇧ later in the drag works too.
+        probe()
         guard flags.contains(.maskShift) else {
             if overlay != nil { cancel() }
             return
@@ -59,7 +61,7 @@ final class DragSnap {
     }
 
     func flagsChanged(_ flags: CGEventFlags) {
-        guard downPoint != nil, !inMissionControl else { return }
+        guard downPoint != nil, !inMissionControl, Settings.shared.dragSnap else { return }
         if !flags.contains(.maskShift) {
             if overlay != nil { cancel() }
         } else if flags.contains(.maskAlternate) != (spanAnchor != nil) || overlay == nil {
@@ -112,16 +114,20 @@ final class DragSnap {
     /// True once the window under the mouse-down point has actually moved (not a text selection or a resize).
     private func confirmWindowDrag() -> Bool {
         if isWindowDrag { return true }
-        if !probed {
-            probed = true
-            window = downPoint.flatMap(Self.window(at:))
-            startFrame = window?.frame
-        }
+        probe()
         guard let window, let start = startFrame, let now = window.frame else { return false }
         let moved = hypot(now.minX - start.minX, now.minY - start.minY) > 2
         let resized = abs(now.width - start.width) > 2 || abs(now.height - start.height) > 2
         isWindowDrag = moved && !resized
         return isWindowDrag
+    }
+
+    /// Looks up the window under the mouse-down point, once per drag.
+    private func probe() {
+        guard !probed else { return }
+        probed = true
+        window = downPoint.flatMap(Self.window(at:))
+        startFrame = window?.frame
     }
 
     private func update(at point: CGPoint, spanning: Bool) {
