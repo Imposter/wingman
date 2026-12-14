@@ -153,7 +153,12 @@ enum Engine {
         guard let size = originalSize(of: id, frame: startFrame), let now = window.frame,
               let screen = NSScreen.best(for: now) else { return false }
         let along = (pointer.x - now.minX) / max(now.width, 1)
-        let target = CGRect(x: pointer.x - along * size.width, y: now.minY, width: size.width, height: size.height)
+        let visible = screen.axVisibleFrame
+        let width = min(size.width, visible.width), height = min(size.height, visible.height)
+        // Apps cut a window off at the bottom of the screen, so one dragged out of a low zone moves up
+        // just enough for its full height (the drag carries on from there).
+        let y = min(now.minY, visible.maxY - height)
+        let target = CGRect(x: pointer.x - along * width, y: y, width: width, height: height)
         let layout = Settings.shared.layout(for: screen)
         release(Target(window: window, id: id, frame: startFrame, screen: screen, layout: layout), to: target)
         return true
