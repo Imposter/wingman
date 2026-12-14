@@ -57,7 +57,7 @@ enum PresetUI {
         Presets.shared.upsert(preset)
         let n = (Presets.shared.all.firstIndex { $0.id == preset.id } ?? 0) + 1
         Toast.show("Saved “\(title)”", subtitle: "\(preset.slots.count) app\(preset.slots.count == 1 ? "" : "s")"
-            + (n <= 9 ? " · ⌃⌥⇧\(n) applies it" : ""))
+            + (n <= 9 ? Bindings.shortcut(for: .preset(n)).map { " · \($0.title) applies it" } ?? "" : ""))
         trace("saved preset '\(title)' with \(preset.slots.count) slots")
     }
 
@@ -130,15 +130,15 @@ enum PresetUI {
             if preset.launchMissing { notes.append("opens missing apps") }
             if preset.minimizeOthers { notes.append("minimizes others") }
             if preset.autoApply { notes.append("applies when these displays connect") }
-            if i < 9 { notes.append("⌃⌥⇧\(i + 1)") }
+            if i < 9, let key = Bindings.shortcut(for: .preset(i + 1)) { notes.append(key.title) }
             apply.toolTip = notes.joined(separator: " · ") + ". Hold ⌥ to delete."
             sub.addItem(apply)
             // Shown instead while ⌥ is held.
-            let delete = ActionMenuItem("Delete “\(preset.name)”…", modifiers: .option) {
+            let remove = ActionMenuItem("Delete “\(preset.name)”…", modifiers: .option) {
                 DispatchQueue.main.async { MainActor.assumeIsolated { delete(preset) } }
             }
-            delete.isAlternate = true
-            sub.addItem(delete)
+            remove.isAlternate = true
+            sub.addItem(remove)
         }
         sub.addItem(.separator())
         sub.addItem(ActionMenuItem("Save This Desktop as Preset…") {
