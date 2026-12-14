@@ -3,7 +3,8 @@ import AppKit
 /// Hold ⇧ while dragging a window: the screen's zones fade in, the one under the pointer lights up,
 /// and letting go snaps the window into it. Add ⌥ to span from the zone you were in when you pressed
 /// it to the one under the pointer. Releasing ⇧ before letting go cancels. Holding the pointer still over a
-/// zone for a moment splits it in half, so you can drop into either half.
+/// zone for a moment splits it in half, so you can drop into either half; holding it on the line between
+/// two zones merges them. Either change is kept in the desktop's layout (a built-in one is copied first).
 @MainActor
 final class DragSnap {
     static let shared = DragSnap()
@@ -21,9 +22,17 @@ final class DragSnap {
     private var spanAnchor: Int?
 
     /// Where the pointer came to rest, and the pending split if it stays there.
-    private var dwell: (zone: Int, point: CGPoint)?
+    private var dwell: (target: DwellTarget, point: CGPoint)?
     private var dwellWork: DispatchWorkItem?
     private var split: ZoneSplit?
+    private var merging: [Int]?
+    /// How close (in points) to the line between two zones counts as being on it.
+    private static let edgeRadius: CGFloat = 28
+
+    private enum DwellTarget: Equatable {
+        case split(Int)
+        case merge(Int, Int)
+    }
     private static let dwellTime: TimeInterval = 0.6
     private static let dwellRadius: CGFloat = 24
 
@@ -70,11 +79,22 @@ final class DragSnap {
         let screen = overlay.screen
         let start = startFrame
         let split = self.split
+        let merging = self.merging
         overlay.hide()
-        if let split, layout.zones.indices.contains(split.zone) {
-            let half = split.halves(of: layout.zones[split.zone].rect)[split.active]
+        if let merging, merging.count == 2 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                MainActor.assumeIsolated { Engine.place(window: window, id: id, unit: half, layout: layout, screen: screen) }
+                MainActor.assumeIsolated {
+                    Engine.placeInMerge(window: window, id: id, zones: merging[0], merging[1], layout: layout, screen: screen)
+                }
+            }
+            return
+        }
+        if let split, layout.zones.indices.contains(split.zone) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                MainActor.assumeIsolated {
+                    Engine.placeInSplit(window: window, id: id, zone: split.zone, sideBySide: split.sideBySide,
+                                        half: split.active, layout: layout, screen: screen)
+                }
             }
             return
         }
@@ -120,11 +140,23 @@ final class DragSnap {
         if spanning {
             endDwell()
             split = nil
+            merging = nil
             overlay.split = nil
+            overlay.merge = nil
             let anchor = spanAnchor ?? zone
             spanAnchor = anchor
             overlay.highlight = Engine.zones(inside: layout.unitRect([anchor, zone]), of: layout)
             return
+        }
+        // A merge holds while the pointer stays inside the two zones.
+        if let m = merging {
+            if m.contains(zone) {
+                overlay.highlight = []
+                overlay.merge = m
+                return
+            }
+            merging = nil
+            overlay.merge = nil
         }
         // Leaving a split zone joins it again.
         if let s = split, s.zone != zone { split = nil }
@@ -138,21 +170,40 @@ final class DragSnap {
         }
         overlay.split = nil
         overlay.highlight = [zone]
-        if dwell?.zone != zone || (dwell?.point.distance(to: point) ?? .infinity) > Self.dwellRadius {
-            startDwell(zone: zone, at: point, layout: layout, screen: screen)
+        let target: DwellTarget = Self.mergeablePair(near: unit, in: layout, screen: screen).map { .merge($0.0, $0.1) } ?? .split(zone)
+        if dwell?.target != target || (dwell?.point.distance(to: point) ?? .infinity) > Self.dwellRadius {
+            startDwell(target, at: point, layout: layout, screen: screen)
         }
     }
 
-    /// Splits the zone if the pointer stays near `point` for a moment.
-    private func startDwell(zone: Int, at point: CGPoint, layout: Layout, screen: NSScreen) {
+    /// The two zones on either side of a line the pointer is on, if they can merge into one rectangle.
+    private static func mergeablePair(near unit: CGPoint, in layout: Layout, screen: NSScreen) -> (Int, Int)? {
+        let model = EditorModel(zones: layout.zones)
+        let size = screen.axVisibleFrame.size
+        for d in model.dividers() where model.canMerge(d) {
+            let (across, along, length) = d.axis == .vertical ? (unit.x, unit.y, size.width) : (unit.y, unit.x, size.height)
+            if abs(across - d.position) * length <= edgeRadius, d.range.contains(along) {
+                return (d.before[0], d.after[0])
+            }
+        }
+        return nil
+    }
+
+    /// Splits the zone, or merges the pair, if the pointer stays near `point` for a moment.
+    private func startDwell(_ target: DwellTarget, at point: CGPoint, layout: Layout, screen: NSScreen) {
         dwellWork?.cancel()
-        dwell = (zone, point)
+        dwell = (target, point)
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.overlay != nil, self.spanAnchor == nil, self.split == nil,
-                      let d = self.dwell, d.zone == zone, self.lastPoint.distance(to: d.point) <= Self.dwellRadius else { return }
-                let px = Geometry.pixelRect(unit: layout.zones[zone].rect, in: screen.axVisibleFrame, gap: 0)
-                self.split = ZoneSplit(zone: zone, sideBySide: px.width > px.height * 1.15, active: 0)
+                guard let self, self.overlay != nil, self.spanAnchor == nil, self.split == nil, self.merging == nil,
+                      let d = self.dwell, d.target == target, self.lastPoint.distance(to: d.point) <= Self.dwellRadius else { return }
+                switch target {
+                case .split(let zone):
+                    let px = Geometry.pixelRect(unit: layout.zones[zone].rect, in: screen.axVisibleFrame, gap: 0)
+                    self.split = ZoneSplit(zone: zone, sideBySide: px.width > px.height * 1.15, active: 0)
+                case .merge(let a, let b):
+                    self.merging = [a, b]
+                }
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                 self.update(at: self.lastPoint, spanning: false)
             }
@@ -173,6 +224,7 @@ final class DragSnap {
         spanAnchor = nil
         endDwell()
         split = nil
+        merging = nil
     }
 
     private func reset() {
@@ -185,6 +237,7 @@ final class DragSnap {
         spanAnchor = nil
         endDwell()
         split = nil
+        merging = nil
     }
 
     /// The window under a point, from any app but Wingman.

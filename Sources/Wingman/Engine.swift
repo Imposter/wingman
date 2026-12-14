@@ -163,11 +163,83 @@ enum Engine {
         return snap(t, zones: zones, swap: swap, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current)
     }
 
-    /// Puts a window into part of a zone (a half, from a Shift-drag split), with undo.
-    static func place(window: AXWindow, id: CGWindowID, unit: CGRect, layout: Layout, screen: NSScreen) {
+    /// Drops a window into one half of a zone you split while Shift-dragging. The split is kept: it becomes
+    /// part of the desktop's layout (see `splitZone`). A window that filled the whole zone moves into the
+    /// other half, so the two share it.
+    static func placeInSplit(window: AXWindow, id: CGWindowID, zone: Int, sideBySide: Bool, half: Int,
+                             layout: Layout, screen: NSScreen) {
         guard let frame = window.frame else { return }
-        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
-        apply(t, Geometry.pixelRect(unit: unit, in: screen.axVisibleFrame, gap: Settings.shared.gap), zones: nil)
+        let before = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
+        let resident = windowsInZones(for: before).first { $0.1 == [zone] }?.0
+        guard let (split, halves) = splitZone(zone, sideBySide: sideBySide, of: layout, on: screen) else { return }
+        let visible = screen.axVisibleFrame, gap = Settings.shared.gap
+        let mine = halves[half], theirs = halves[1 - half]
+        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: split)
+        apply(t, Geometry.pixelRect(unit: split.zones[mine].rect, in: visible, gap: gap), zones: [mine])
+        if let r = resident {
+            let other = Target(window: r.window, id: r.id, frame: r.frame, screen: screen, layout: split)
+            apply(other, Geometry.pixelRect(unit: split.zones[theirs].rect, in: visible, gap: gap), zones: [theirs])
+        }
+    }
+
+    /// Splits a zone in half and makes the result this desktop's layout. A built-in layout is first copied
+    /// into one of your own ("Focus Custom 1"); your own layouts change in place, so further splits add up.
+    /// Returns the layout and the indices of the two halves (left/top first).
+    static func splitZone(_ zone: Int, sideBySide: Bool, of layout: Layout, on screen: NSScreen) -> (Layout, [Int])? {
+        var model = EditorModel(zones: layout.zones)
+        guard model.zones.indices.contains(zone) else { return nil }
+        let r = model.zones[zone].rect
+        let name = model.zones[zone].name
+        guard model.split(zone: zone, at: sideBySide ? r.midX : r.midY, axis: sideBySide ? .vertical : .horizontal) else { return nil }
+        let parts = sideBySide ? ["Left", "Right"] : ["Top", "Bottom"]
+        model.zones[zone].name = name.isEmpty ? parts[0] : "\(name) \(parts[0])"
+        model.zones[zone + 1].name = name.isEmpty ? parts[1] : "\(name) \(parts[1])"
+        let first = model.zones[zone].rect, second = model.zones[zone + 1].rect
+        model.normalize()
+        let index = { (rect: CGRect) in model.zones.firstIndex { $0.rect == rect } }
+        guard let a = index(first), let b = index(second) else { return nil }
+
+        let result = commitLayoutEdit(layout, zones: model.zones, on: screen)
+        trace("split zone \(zone + 1) of '\(layout.name)' into '\(result.name)'")
+        return (result, [a, b])
+    }
+
+    /// Merges two neighbouring zones into one and makes the result this desktop's layout (copying a
+    /// built-in layout first, like `splitZone`). Returns the layout and the merged zone's index.
+    static func mergeZones(_ a: Int, _ b: Int, of layout: Layout, on screen: NSScreen) -> (Layout, Int)? {
+        var model = EditorModel(zones: layout.zones)
+        guard let divider = model.dividers().first(where: { Set($0.before + $0.after) == [a, b] && model.canMerge($0) }),
+              model.merge(divider) else { return nil }
+        let union = layout.zones[a].rect.union(layout.zones[b].rect)
+        model.normalize()
+        guard let index = model.zones.firstIndex(where: { $0.rect.approximatelyEquals(union, tolerance: 0.001) }) else { return nil }
+        let result = commitLayoutEdit(layout, zones: model.zones, on: screen)
+        trace("merged zones \(a + 1) and \(b + 1) of '\(layout.name)' into '\(result.name)'")
+        return (result, index)
+    }
+
+    /// Drops a window into two zones merged while Shift-dragging, keeping the merge in the layout.
+    static func placeInMerge(window: AXWindow, id: CGWindowID, zones a: Int, _ b: Int, layout: Layout, screen: NSScreen) {
+        guard let frame = window.frame, let (merged, zone) = mergeZones(a, b, of: layout, on: screen) else { return }
+        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: merged)
+        apply(t, Geometry.pixelRect(unit: merged.zones[zone].rect, in: screen.axVisibleFrame, gap: Settings.shared.gap), zones: [zone])
+    }
+
+    /// Saves changed zones: into the layout itself if it's yours, otherwise into a new custom copy
+    /// ("Focus Custom 1") that later edits keep changing. The desktop switches to it.
+    private static func commitLayoutEdit(_ layout: Layout, zones: [Zone], on screen: NSScreen) -> Layout {
+        var result = layout
+        result.zones = zones
+        if !LayoutStore.shared.isCustom(layout) {
+            let base = layout.name.components(separatedBy: "  ").first ?? layout.name
+            result.id = Layout.newID()
+            result.name = LayoutStore.shared.nextName(base: "\(base) Custom")
+        }
+        LayoutStore.shared.upsert(result)
+        // Zone numbers shifted, so what Wingman remembers about windows in this layout no longer holds.
+        snapped = snapped.filter { $0.value.layoutID != result.id }
+        Settings.shared.setLayout(result, forSpaceKey: Spaces.storageKey(for: screen))
+        return result
     }
 
     /// Snaps the focused window into some zones of a layout (used by the zone picker).

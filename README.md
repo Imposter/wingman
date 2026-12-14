@@ -51,7 +51,9 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 ### 🖱️ Drag to zone
 - **Hold <kbd>⇧</kbd> while dragging** and the zones fade in
 - <kbd>⇧</kbd><kbd>⌥</kbd> spans from one zone to another
-- **Hold still over a zone** and it splits in half: drop into the top or bottom (or left or right) half
+- **Hold still over a zone** and it splits in half: drop into the top or bottom (or left or right) half. A window that filled that zone moves into the other half
+- **Hold still on the line between two zones** and they merge into one
+- Splits and merges stick: they change the desktop's layout. A built-in layout is copied into one of your own first ("Focus Custom 1"), which later splits and merges keep editing
 - Ignores text selection and resizing: only real window moves count
 - Release <kbd>⇧</kbd> before you let go to cancel
 
@@ -117,7 +119,7 @@ These are the defaults. To change one, open **Settings → Shortcuts**, click it
 | Fill the screen / restore | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>↩</kbd> |
 | Center stage (40% wide on 32:9, 50% on 21:9) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> |
 | Undo the last move of that window | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Z</kbd> |
-| Drop into a zone while dragging | hold <kbd>⇧</kbd> (<kbd>⌥</kbd> spans · pause over a zone to split it in half) |
+| Drop into a zone while dragging | hold <kbd>⇧</kbd> (<kbd>⌥</kbd> spans · pause in a zone to split it, on a line to merge) |
 
 At a screen edge, a window spanning several zones collapses to the last one, and a single zone moves to the next display.
 

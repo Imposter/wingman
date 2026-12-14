@@ -239,7 +239,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Edit this desktop's layout", Bindings.groupTitle([.editLayout])),
             ("Apply preset 1–9", Bindings.groupTitle((1...9).map { .preset($0) })),
             ("Drop into a zone while dragging", "hold ⇧ (⌥ spans)"),
-            ("Split a zone in half while dragging", "pause over it"),
+            ("Split a zone while dragging", "pause in it"),
+            ("Merge two zones while dragging", "pause on the line"),
         ]
         for (title, keys) in rows {
             let row = NSMenuItem(title: "", action: nil, keyEquivalent: "")

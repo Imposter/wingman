@@ -42,6 +42,12 @@ final class ZoneOverlay {
         set { if view.split != newValue { view.split = newValue; view.needsDisplay = true } }
     }
 
+    /// Two zones shown joined into one, lit.
+    var merge: [Int]? {
+        get { view.merge }
+        set { if view.merge != newValue { view.merge = newValue; view.needsDisplay = true } }
+    }
+
     func show() {
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in
@@ -104,6 +110,7 @@ final class ZoneView: NSView {
     var layout: Layout?
     var highlight: Set<Int> = []
     var split: ZoneSplit?
+    var merge: [Int]?
     var gap: CGFloat = 8
     var title: String?
 
@@ -117,6 +124,7 @@ final class ZoneView: NSView {
                 drawSplit(split, of: zone, number: i + 1, accent: accent)
                 continue
             }
+            if merge?.contains(i) == true { continue }
             let r = Geometry.pixelRect(unit: zone.rect, in: bounds, gap: max(gap, 6))
             let on = highlight.contains(i)
             let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
@@ -139,6 +147,7 @@ final class ZoneView: NSView {
             Self.shadowed { number.draw(at: CGPoint(x: r.midX - ns.width / 2, y: top)) }
             Self.shadowed { name.draw(at: CGPoint(x: r.midX - nm.width / 2, y: top + ns.height)) }
         }
+        if let merge { drawMerge(merge, of: layout, accent: accent) }
 
         if let title, !title.isEmpty {
             let label = NSAttributedString(string: title, attributes: [
@@ -150,6 +159,23 @@ final class ZoneView: NSView {
             NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
             label.draw(at: CGPoint(x: pill.minX + 16, y: pill.minY + 7))
         }
+    }
+
+    private func drawMerge(_ zones: [Int], of layout: Layout, accent: NSColor) {
+        let unit = zones.map { layout.zones[$0].rect }.reduce(CGRect.null) { $0.union($1) }
+        let r = Geometry.pixelRect(unit: unit, in: bounds, gap: max(gap, 6))
+        let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
+        accent.withAlphaComponent(0.36).setFill()
+        path.fill()
+        accent.setStroke()
+        path.lineWidth = 3
+        path.stroke()
+        let label = NSAttributedString(string: "Merge " + zones.map { "\($0 + 1)" }.joined(separator: " + "), attributes: [
+            .font: NSFont.systemFont(ofSize: min(22, max(13, r.height / 12)), weight: .semibold),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.95),
+        ])
+        let s = label.size()
+        Self.shadowed { label.draw(at: CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)) }
     }
 
     private func drawSplit(_ split: ZoneSplit, of zone: Zone, number: Int, accent: NSColor) {
