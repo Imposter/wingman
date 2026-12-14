@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private var trustTimer: Timer?
+    private var displayWork: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMainMenu()
@@ -30,6 +31,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.runModal()
         }
 
+        // Profiles: presets saved for a display arrangement apply when it connects. Displays settle in
+        // stages, so wait for the notifications to stop.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.displayWork?.cancel()
+                let work = DispatchWorkItem { MainActor.assumeIsolated { Presets.shared.displaysChanged() } }
+                self?.displayWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+            }
+        }
+
         if Accessibility.isTrusted {
             startServices()
         } else {
@@ -40,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: URL scheme
 
     /// `open -g wingman://move/right` · `grow/left` · `shrink/up` · `zone/2` · `maximize` · `center` · `undo`
-    /// · `next-layout` · `show-layout` · `edit-layout` · `new-layout` · `capture-layout` · `layout/<id>` (ids: see Layout.all). `-g` keeps the front app in front.
+    /// · `next-layout` · `show-layout` · `edit-layout` · `new-layout` · `capture-layout` · `layout/<id>`
+    /// · `preset/<name or number>` · `save-preset` · `add-rule` (ids: see Layout.all). `-g` keeps the front app in front.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "wingman" {
             let arg = url.pathComponents.dropFirst().first ?? ""
@@ -59,6 +73,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "edit-layout": LayoutEditor.shared.editCurrent()
             case "new-layout": LayoutEditor.shared.newLayout()
             case "capture-layout": LayoutEditor.shared.captureArrangement()
+            case "preset":
+                let name = arg.removingPercentEncoding ?? arg
+                if let n = Int(name), Presets.shared.named(name) == nil { PresetUI.apply(number: n) }
+                else if let preset = Presets.shared.named(name) { Presets.shared.apply(preset) }
+                else { trace("no preset named \(name)") }
+            case "save-preset":
+                let name = arg.removingPercentEncoding ?? arg
+                if name.isEmpty { PresetUI.saveDesktop() } else { PresetUI.saveDesktop(named: name) }
+            case "add-rule": AppRules.shared.addForFocusedWindow()
             case "layout":
                 let screen = AXWindow.focused()?.frame.flatMap { NSScreen.best(for: $0) } ?? NSScreen.underMouse
                 if let layout = Layout.byID(arg), let screen { Engine.setLayout(layout, on: screen) }
@@ -125,14 +148,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let screen = (trusted ? AXWindow.focused()?.frame.flatMap { NSScreen.best(for: $0) } : nil) ?? NSScreen.underMouse
         if let screen {
             let space = Spaces.current(on: screen)
-            let header = NSMenuItem(title: [space?.displayName, screen.localizedName].compactMap { $0 }.joined(separator: " — "),
+            let header = NSMenuItem(title: [space.map { Settings.shared.name(of: $0) }, screen.localizedName].compactMap { $0 }.joined(separator: " — "),
                                     action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(header)
+            menu.addItem(ActionMenuItem("Name This Desktop…") {
+                DispatchQueue.main.async { MainActor.assumeIsolated { PresetUI.nameDesktop() } }
+            })
 
             let layout = Settings.shared.layout(for: screen)
             menu.addItem(layoutMenuItem(current: layout, screen: screen))
             menu.addItem(snapMenuItem(layout: layout))
+            menu.addItem(PresetUI.presetsMenuItem())
+            menu.addItem(PresetUI.rulesMenuItem())
         }
         menu.addItem(shortcutsMenuItem())
 
@@ -223,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Next layout for this desktop", "⌃⌥L"),
             ("Show layout", "⌃⌥/"),
             ("Edit this desktop's layout", "⌃⌥E"),
+            ("Apply preset 1–9", "⌃⌥⇧ 1…9"),
             ("Drop into a zone while dragging", "hold ⇧ (⌥ spans)"),
         ]
         for (title, keys) in rows {

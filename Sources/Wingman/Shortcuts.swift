@@ -13,6 +13,7 @@ enum Action: Hashable {
     case showLayout
     case picker
     case editLayout
+    case preset(Int)
 
     @MainActor
     func perform() {
@@ -28,6 +29,7 @@ enum Action: Hashable {
         case .showLayout: Engine.showLayout()
         case .picker: ZonePicker.shared.toggle()
         case .editLayout: LayoutEditor.shared.isOpen ? LayoutEditor.shared.close() : LayoutEditor.shared.editCurrent()
+        case .preset(let n): PresetUI.apply(number: n)
         }
     }
 }
@@ -108,6 +110,9 @@ enum Bindings {
         list.append((.picker, Shortcut(keyCode: kVK_Space, modifiers: hyper)))
         list.append((.showLayout, Shortcut(keyCode: kVK_ANSI_Slash, modifiers: hyper)))
         list.append((.editLayout, Shortcut(keyCode: kVK_ANSI_E, modifiers: hyper)))
+        for (i, key) in Shortcut.digitKeys.enumerated() {
+            list.append((.preset(i + 1), Shortcut(keyCode: key, modifiers: hyper.union(.shift))))
+        }
         return list
     }()
 

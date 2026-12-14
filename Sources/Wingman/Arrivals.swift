@@ -25,6 +25,8 @@ final class ArrivalWatcher {
     private var timer: Timer?
     private var closeTimer: Timer?
     private var sawArrivalSinceDrop = false
+    /// After the first poll, a window that isn't tracked yet is a new window.
+    private var initialized = false
 
     func start() {
         guard timer == nil else { return }
@@ -80,6 +82,7 @@ final class ArrivalWatcher {
         let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var seen = Set<CGWindowID>()
         var arrivals: [(CGWindowID, from: UInt64, to: UInt64)] = []
+        var fresh: [(CGWindowID, pid_t)] = []
 
         for w in info {
             guard (w[kCGWindowLayer as String] as? Int) == 0,
@@ -91,6 +94,7 @@ final class ArrivalWatcher {
                   let space = Spaces.space(ofWindow: id) else { continue }
             seen.insert(id)
             if let old = tracked[id], old.space != space { arrivals.append((id, old.space, space)) }
+            if tracked[id] == nil, initialized { fresh.append((id, pid)) }
             tracked[id] = Tracked(space: space, pid: pid, bounds: bounds)
         }
 
@@ -100,6 +104,9 @@ final class ArrivalWatcher {
             pending[id] = nil
             waitingForSpace.remove(id)
         }
+
+        initialized = true
+        for (id, pid) in fresh { NewWindows.appeared(id, pid: pid) }
 
         if Date().timeIntervalSince(lastCacheRefresh) > 5 { refreshAXCache() }
         Engine.forgetRecentMoves(olderThan: 2)
@@ -151,11 +158,15 @@ final class ArrivalWatcher {
             }
             let layout = Settings.shared.layout(forSpaceKey: space.storageKey, screen: screen)
             let dropped = MissionControlOverlay.shared.takeDropZone(for: spaceID, window: id).flatMap { layout.zones.indices.contains($0) ? $0 : nil }
-            guard let zone = dropped ?? firstFreeZone(in: layout, on: screen, space: spaceID, excluding: id) else {
+            // The zone you dropped it on, else its app's rule, else the first free zone.
+            let ruled = tracked[id].flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
+                .flatMap { AppRules.shared.zones(for: $0, in: layout) }
+            let ruleZones = dropped == nil ? ruled : nil
+            guard let zone = dropped ?? ruleZones?.min() ?? firstFreeZone(in: layout, on: screen, space: spaceID, excluding: id) else {
                 pending[id] = nil
                 continue
             }
-            guard let target = Engine.snap(window: window, id: id, zones: [zone], layout: layout, screen: screen,
+            guard let target = Engine.snap(window: window, id: id, zones: ruleZones ?? [zone], layout: layout, screen: screen,
                                            arriving: true) else {
                 pending[id] = nil
                 continue

@@ -213,7 +213,7 @@ Sources/Wingman/
 1. **M1: Engine and shortcuts (done).** AX mover, displays, built-in ultrawide layouts, direct shortcuts (←/→ through zones, grow/shrink, center stage, undo), menu bar.
 2. **M2: Leader HUD and drag-to-zone (done).** The ⌃⌥Space glass picker with letter keys and spanning, ⇧-drag into zones, and zone grids in Mission Control with drop-to-zone on any desktop and in the window area.
 3. **M3: Layout editor and capture-arrangement.** Draw custom layouts, and turn the current windows into a preset.
-4. **M4: Presets, rules and profiles.** Space names, presets that switch Space and lay out its windows (digits in the picker), App → zone rules, launching missing apps, switching profiles when displays change. (Layouts per Space, snap-on-arrival and the Mission Control overlay were brought forward into M1 and M2.)
+4. **M4: Presets, rules and profiles (done).** Desktop names; presets (layout + app → zones) applied by ⌃⌥⇧1–9, picker digits, the menu or `wingman://preset/<name>`, optionally launching missing apps and minimizing others; app rules for new and arriving windows; presets that apply when their display arrangement connects. Not built: a preset switching to its own desktop first (it applies to the desktop you're on).
 5. **M5: Native integration and release.** App Intents and Shortcuts, Focus filters, URL scheme, Settings window, signed and notarized build, Homebrew cask.
 
 M1 alone would already be better than Rectangle on an ultrawide.

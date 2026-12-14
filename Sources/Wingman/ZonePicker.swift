@@ -84,7 +84,7 @@ final class ZonePicker {
 
         let titleField = NSTextField(labelWithString: title)
         titleField.font = .systemFont(ofSize: 13, weight: .semibold)
-        let hint = NSTextField(labelWithString: "Letter snaps · two letters span · ← → ↑ ↓ move · ⇧ grows · ⇥ layout · ↩ fill · esc")
+        let hint = NSTextField(labelWithString: "Letter snaps · two letters span · ← → ↑ ↓ move · ⇧ grows · ⇥ layout · 1–9 preset · ↩ fill · esc")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
 
@@ -112,7 +112,7 @@ final class ZonePicker {
 
     private func titleText() -> String {
         guard let screen, let layout else { return "" }
-        return [Spaces.current(on: screen)?.displayName, layout.name].compactMap { $0 }.joined(separator: "  ·  ")
+        return [Spaces.current(on: screen).map { Settings.shared.name(of: $0) }, layout.name].compactMap { $0 }.joined(separator: "  ·  ")
     }
 
     private func handle(_ event: NSEvent) {
@@ -130,6 +130,13 @@ final class ZonePicker {
         case kVK_UpArrow: arrow(.up, shift)
         case kVK_DownArrow: arrow(.down, shift)
         default:
+            // Digits apply presets.
+            if let ch = event.charactersIgnoringModifiers, let n = Int(ch), (1...9).contains(n) {
+                let screen = self.screen
+                close()
+                PresetUI.apply(number: n, on: screen)
+                return
+            }
             guard let ch = event.charactersIgnoringModifiers?.uppercased(),
                   let zone = Self.letters.firstIndex(of: ch), let layout, layout.zones.indices.contains(zone) else {
                 NSSound.beep()

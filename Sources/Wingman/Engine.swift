@@ -157,10 +157,10 @@ enum Engine {
     /// Both decide where a window already in those zones goes when the two swap.
     @discardableResult
     static func snap(window: AXWindow, id: CGWindowID, zones: Set<Int>, layout: Layout, screen: NSScreen,
-                     from origin: CGRect? = nil, arriving: Bool = false) -> CGRect? {
+                     from origin: CGRect? = nil, arriving: Bool = false, swap: Bool = true) -> CGRect? {
         guard let frame = window.frame else { return nil }
         let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
-        return snap(t, zones: zones, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current)
+        return snap(t, zones: zones, swap: swap, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current)
     }
 
     /// Snaps the focused window into some zones of a layout (used by the zone picker).

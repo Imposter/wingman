@@ -547,6 +547,11 @@ private final class ThumbLayers {
     private let container = CALayer()
     private var zones: [CALayer] = []
 
+    /// "Coding", or "Work  ·  Coding" for a desktop you've named.
+    static func label(_ t: MissionControlOverlay.Thumbnail) -> String {
+        [Settings.shared.customName(of: t.space), t.layout.name].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+
     func fadeIn(_ animation: CAAnimation) {
         container.add(animation, forKey: "fade")
     }
@@ -569,7 +574,8 @@ private final class ThumbLayers {
 
     func update(_ t: MissionControlOverlay.Thumbnail, origin: CGPoint, hoveredZone: Int?, anyHover: Bool, scale: CGFloat) {
         let rects = MissionControlOverlay.zoneRects(t)
-        if layoutID != t.layout.id || zones.count != rects.count {
+        let key = t.layout.id + "|" + Self.label(t)
+        if layoutID != key || zones.count != rects.count {
             zones.forEach { $0.removeFromSuperlayer() }
             zones = rects.map { _ in
                 let l = CALayer()
@@ -578,8 +584,8 @@ private final class ThumbLayers {
                 container.insertSublayer(l, below: pill)
                 return l
             }
-            layoutID = t.layout.id
-            text.string = t.layout.name
+            layoutID = key
+            text.string = Self.label(t)
         }
         let accent = NSColor.controlAccentColor
         let thumbHovered = hoveredZone != nil
@@ -594,7 +600,7 @@ private final class ThumbLayers {
 
         // Layout name under the thumbnail.
         text.contentsScale = scale
-        let label = NSAttributedString(string: t.layout.name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)])
+        let label = NSAttributedString(string: Self.label(t), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)])
         let size = label.size()
         let frame = t.frame.offsetBy(dx: -origin.x, dy: -origin.y)
         pill.frame = CGRect(x: (frame.midX - size.width / 2 - 9).rounded(), y: frame.maxY + 4,

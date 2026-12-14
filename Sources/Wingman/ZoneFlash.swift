@@ -66,7 +66,7 @@ enum ZoneFlash {
 
     static func show(_ layout: Layout, on screen: NSScreen, highlight: Set<Int> = []) {
         current?.hide()
-        let title = [Spaces.current(on: screen)?.displayName, layout.name].compactMap { $0 }.joined(separator: "  ·  ")
+        let title = [Spaces.current(on: screen).map { Settings.shared.name(of: $0) }, layout.name].compactMap { $0 }.joined(separator: "  ·  ")
         let overlay = ZoneOverlay(screen: screen, layout: layout, title: title)
         overlay.highlight = highlight
         overlay.show()

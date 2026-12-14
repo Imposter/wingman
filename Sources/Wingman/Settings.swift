@@ -56,4 +56,24 @@ final class Settings {
         map[key] = layout.id
         spaceLayouts = map
     }
+
+    // MARK: Desktop names
+
+    private var spaceNames: [String: String] {
+        get { defaults.dictionary(forKey: "spaceNames") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "spaceNames") }
+    }
+
+    /// The name you gave a desktop, if any.
+    func customName(of space: SpaceInfo) -> String? { spaceNames[space.storageKey] }
+
+    /// The name you gave a desktop, or "Desktop 2".
+    func name(of space: SpaceInfo) -> String { customName(of: space) ?? space.displayName }
+
+    func setName(_ name: String?, of space: SpaceInfo) {
+        var map = spaceNames
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        map[space.storageKey] = trimmed.isEmpty ? nil : trimmed
+        spaceNames = map
+    }
 }

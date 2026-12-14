@@ -73,6 +73,8 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 - Name zones, merge them, fill gaps, undo
 - **Save your current window positions** as a layout in one click
 - Ultrawide built-ins: Focus ¼ ½ ¼, Wide Focus ⅕ ⅗ ⅕, Coding, Dashboard, Sixths, Eighths…
+- **Presets** put each app back in its zone with one key, opening apps that aren't running
+- **App rules**: "Slack always goes in the Chat zone", for new windows and windows you bring over
 
 </td>
 </tr>
@@ -125,6 +127,7 @@ At a screen edge, a window spanning several zones collapses to the last one, and
 | Next layout for this desktop | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>L</kbd> |
 | Show the layout | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>/</kbd> |
 | Edit this desktop's layout | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>E</kbd> |
+| Apply preset 1–9 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>1</kbd> … <kbd>9</kbd> |
 
 </details>
 
@@ -136,6 +139,7 @@ At a screen edge, a window spanning several zones collapses to the last one, and
 | Letter | Snap to that zone · a second letter within 0.7 s spans both |
 | <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> | Move · <kbd>⇧</kbd> grows |
 | <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> | Change this desktop's layout |
+| <kbd>1</kbd> … <kbd>9</kbd> | Apply that preset |
 | <kbd>↩</kbd> | Fill the screen |
 | <kbd>Esc</kbd> | Close |
 
@@ -169,6 +173,27 @@ Open the editor with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>E</kbd> or from the menu: 
 Splits snap to familiar fractions of the screen, to halves, thirds and quarters of the zone, and to other zones' edges.
 Layouts are saved in `~/Library/Application Support/Wingman/layouts.json`, which is easy to back up or edit by hand.
 
+## 🧩 Presets & app rules
+
+A **preset** is a whole desktop: its layout and which app sits in each zone. Arrange a desktop once, choose
+**Presets → Save This Desktop as Preset…**, and from then on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>1</kbd>…<kbd>9</kbd>
+(or a digit in the zone picker) puts those apps' windows back on whichever desktop you're on. Each preset can:
+
+- **Open apps that aren't running.** Their first window lands in its zone.
+- **Minimize the desktop's other windows.**
+- **Apply automatically when its displays connect.** Save one for your desk and one for the laptop on its own, and
+  the right one applies when you plug in or unplug.
+
+Several windows of one app fill that app's zones front to back. Hold <kbd>⌥</kbd> in the Presets menu to delete one.
+
+An **app rule** remembers a zone for an app: put a window where you want it, then choose
+**App Rules → Always Put *App* in Its Current Zone**. New windows of that app open there, and its windows you move to
+another desktop go there instead of the first free zone. Under a different layout, the rule uses the zones covering the
+same part of the screen.
+
+**Name your desktops** (menu → **Name This Desktop…**) and the names show in the zone picker, the menu and on
+Mission Control's thumbnails. Presets and rules are saved next to your layouts, in `presets.json` and `rules.json`.
+
 ## 🪟 Spaces & Mission Control
 
 Wingman doesn't move windows between Spaces itself. On current macOS that needs SIP turned off. Instead, you
@@ -178,7 +203,8 @@ move windows the native way and Wingman lays them out:
 - **In Mission Control** (<kbd>⌃</kbd><kbd>↑</kbd>), each desktop thumbnail shows its zones. Drag a window onto a
   zone of another desktop and it's already in place when you get there. Drop it on the current desktop's thumbnail, or
   on the big window area, to rearrange without leaving Mission Control.
-- **Snap on arrival:** a window you drag to another desktop moves into the first free zone (you can turn this off in the menu).
+- **Snap on arrival:** a window you drag to another desktop moves into the zone its app's rule names, or else the first
+  free zone (you can turn this off in the menu).
 
 ## 🤖 Automation
 
@@ -190,6 +216,8 @@ open -g wingman://zone/2
 open -g wingman://maximize          # center, undo, picker
 open -g wingman://layout/focus      # next-layout, show-layout
 open -g wingman://edit-layout       # new-layout, capture-layout
+open -g wingman://preset/Coding     # or preset/1; save-preset/<name> saves this desktop without asking
+open -g wingman://add-rule          # always put the front app in its current zone
 ```
 
 ## 🛠 Build from source
@@ -254,7 +282,7 @@ swift build && WINGMAN_RENDER_DEMO=docs .build/debug/Wingman
 - [x] **M1:** engine, shortcuts, ultrawide layouts, per-desktop layouts, snap on arrival
 - [x] **M2:** zone picker, ⇧-drag, zones and drops in Mission Control
 - [x] **M3:** layout editor and window-position capture
-- [ ] **M4:** presets that put specific apps back in their zones, app → zone rules, profiles that switch with your displays
+- [x] **M4:** desktop names, presets (with launching missing apps and minimizing others), app → zone rules, presets that apply when their displays connect
 - [ ] **M5:** App Intents and Shortcuts actions, a Settings window with rebindable shortcuts, signed releases and a Homebrew cask
 
 ## 🚀 Releasing
