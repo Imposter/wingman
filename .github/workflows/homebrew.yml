@@ -63,15 +63,16 @@ jobs:
 
       - name: Render cask
         if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           V="${VERSION#v}"
           if [[ "$V" == *-* ]]; then
             echo "::error::$VERSION is a pre-release; the tap only tracks stable releases"
             exit 1
           fi
-          # A just-published release's files can take a moment to be downloadable.
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/Wingman.dmg" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Wingman-$V.dmg"
+          # Through the API: a just-published release's download links can take minutes to work.
+          gh release download "v$V" -R "$GITHUB_REPOSITORY" -p "Wingman-$V.dmg" -O "$RUNNER_TEMP/Wingman.dmg"
           SHA=$(sha256sum "$RUNNER_TEMP/Wingman.dmg" | cut -d' ' -f1)
           mkdir -p tap/Casks
           scripts/render-cask.sh "$V" "$SHA" "$GITHUB_REPOSITORY" > tap/Casks/wingman.rb
