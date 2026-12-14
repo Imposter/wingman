@@ -1,0 +1,98 @@
+name: Homebrew tap
+
+# Publishes Casks/wingman.rb to <owner>/homebrew-tap so people can run
+#   brew install --cask <owner>/tap/wingman
+#
+# Runs automatically after each stable release (called from release.yml), or by hand
+# from the Actions tab for an existing release.
+#
+# One-time setup:
+#   1. Create a public repository named "homebrew-tap" under the same owner
+#      (it can be empty; the first run creates the main branch).
+#   2. Create a fine-grained personal access token limited to that repository with
+#      "Contents: Read and write", and add it to this repository as the secret
+#      HOMEBREW_TAP_TOKEN. Without it, this workflow skips with a notice.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to publish, e.g. v1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-tap
+  cancel-in-progress: false
+
+jobs:
+  update-cask:
+    name: Update cask
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      TAP_REPO: ${{ github.repository_owner }}/homebrew-tap
+      HAS_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+    steps:
+      - name: Check setup
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::HOMEBREW_TAP_TOKEN isn't set, so the Homebrew tap wasn't updated. See .github/workflows/homebrew.yml for setup."
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
+
+      # Cloned with git rather than actions/checkout so a brand-new, empty tap repository works too.
+      - name: Check out tap
+        if: env.HAS_TOKEN == 'true'
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          git clone "https://x-access-token:${TOKEN}@github.com/${TAP_REPO}.git" tap
+          cd tap
+          if ! git rev-parse --verify -q HEAD >/dev/null; then
+            echo "Tap repository is empty; starting it on main"
+            git checkout -b main
+          fi
+
+      - name: Render cask
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          V="${VERSION#v}"
+          if [[ "$V" == *-* ]]; then
+            echo "::error::$VERSION is a pre-release; the tap only tracks stable releases"
+            exit 1
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/Wingman.dmg" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Wingman-$V.dmg"
+          SHA=$(sha256sum "$RUNNER_TEMP/Wingman.dmg" | cut -d' ' -f1)
+          mkdir -p tap/Casks
+          scripts/render-cask.sh "$V" "$SHA" "$GITHUB_REPOSITORY" > tap/Casks/wingman.rb
+          ruby -c tap/Casks/wingman.rb
+          echo "V=$V" >> "$GITHUB_ENV"
+
+      - name: Commit & push
+        if: env.HAS_TOKEN == 'true'
+        working-directory: tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ ! -f README.md ]; then
+            printf '# %s\n\nHomebrew tap.\n\n```bash\nbrew install --cask %s/tap/wingman\n```\n' \
+              "$TAP_REPO" "${GITHUB_REPOSITORY_OWNER,,}" > README.md
+            git add README.md
+          fi
+          git add Casks/wingman.rb
+          if git diff --cached --quiet; then
+            echo "Cask already up to date for $V"
+          else
+            git commit -m "wingman $V"
+            git push origin HEAD
+            echo "::notice::Published wingman $V to $TAP_REPO"
+          fi

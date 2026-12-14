@@ -150,3 +150,13 @@ jobs:
       - name: Clean up keychain
         if: always() && env.HAS_SIGNING == 'true'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+  homebrew:
+    name: Homebrew tap
+    needs: release
+    # The tap tracks stable releases only.
+    if: ${{ !contains(needs.release.outputs.version, '-') }}
+    uses: ./.github/workflows/homebrew.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+    secrets: inherit

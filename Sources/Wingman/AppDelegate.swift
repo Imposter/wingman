@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -10,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMainMenu()
+        #if DEBUG
+        SettingsWindow.renderIfRequested()
+        #endif
         trace("Wingman \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "?") started; accessibility \(Accessibility.isTrusted ? "granted" : "not granted"), SkyLight \(SkyLight.isAvailable ? "available" : "unavailable")")
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -82,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let name = arg.removingPercentEncoding ?? arg
                 if name.isEmpty { PresetUI.saveDesktop() } else { PresetUI.saveDesktop(named: name) }
             case "add-rule": AppRules.shared.addForFocusedWindow()
+            case "settings": SettingsWindow.shared.show()
             case "layout":
                 let screen = AXWindow.focused()?.frame.flatMap { NSScreen.best(for: $0) } ?? NSScreen.underMouse
                 if let layout = Layout.byID(arg), let screen { Engine.setLayout(layout, on: screen) }
@@ -165,28 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(shortcutsMenuItem())
 
         menu.addItem(.separator())
-        let arrive = ActionMenuItem("Snap Windows Moved to a Desktop") { Settings.shared.snapOnArrival.toggle() }
-        arrive.state = Settings.shared.snapOnArrival ? .on : .off
-        arrive.toolTip = "When you move a window to another desktop (Mission Control, dragging, ⌃← / ⌃→), place it in the first free zone of that desktop's layout."
-        arrive.isEnabled = SkyLight.isAvailable
-        menu.addItem(arrive)
-        let swap = ActionMenuItem("Swap Windows When Snapping onto One") { Settings.shared.swapOnSnap.toggle() }
-        swap.state = Settings.shared.swapOnSnap ? .on : .off
-        menu.addItem(swap)
-        let drag = ActionMenuItem("Shift-Drag Windows into Zones") { Settings.shared.dragSnap.toggle() }
-        drag.state = Settings.shared.dragSnap ? .on : .off
-        drag.toolTip = "Hold ⇧ while dragging a window to see the zones and drop it into one. Add ⌥ to span zones."
-        menu.addItem(drag)
-        let mc = ActionMenuItem("Show Zones in Mission Control") { Settings.shared.missionControlZones.toggle() }
-        mc.state = Settings.shared.missionControlZones ? .on : .off
-        mc.isEnabled = SkyLight.isAvailable
-        menu.addItem(mc)
-        menu.addItem(gapMenuItem())
-
+        let settings = ActionMenuItem("Settings…", key: ",", modifiers: .command) { SettingsWindow.shared.show() }
+        settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        menu.addItem(settings)
         menu.addItem(.separator())
-        let login = ActionMenuItem("Launch at Login") { Self.toggleLaunchAtLogin() }
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
         menu.addItem(ActionMenuItem("About Wingman") {
             NSApp.activate(ignoringOtherApps: true)
             NSApp.orderFrontStandardAboutPanel(nil)
@@ -239,19 +224,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = NSMenuItem(title: "Keyboard Shortcuts", action: nil, keyEquivalent: "")
         item.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
         let sub = NSMenu()
+        let directions: [Direction] = [.left, .right, .up, .down]
         let rows: [(String, String)] = [
-            ("Zone picker", "⌃⌥Space"),
-            ("Move to the next zone", "⌃⌥ ← → ↑ ↓"),
-            ("Grow into the next zone", "⌃⌥⇧ ← → ↑ ↓"),
-            ("Shrink from that side", "⌃⌥⇧⌘ ← → ↑ ↓"),
-            ("Snap to zone 1–9", "⌃⌥ 1…9"),
-            ("Fill screen / restore", "⌃⌥↩"),
-            ("Center stage", "⌃⌥C"),
-            ("Undo last move", "⌃⌥Z"),
-            ("Next layout for this desktop", "⌃⌥L"),
-            ("Show layout", "⌃⌥/"),
-            ("Edit this desktop's layout", "⌃⌥E"),
-            ("Apply preset 1–9", "⌃⌥⇧ 1…9"),
+            ("Zone picker", Bindings.groupTitle([.picker])),
+            ("Move to the next zone", Bindings.groupTitle(directions.map { .move($0) })),
+            ("Grow into the next zone", Bindings.groupTitle(directions.map { .grow($0) })),
+            ("Shrink from that side", Bindings.groupTitle(directions.map { .shrink($0) })),
+            ("Snap to zone 1–9", Bindings.groupTitle((1...9).map { .zone($0) })),
+            ("Fill screen / restore", Bindings.groupTitle([.maximize])),
+            ("Center stage", Bindings.groupTitle([.centerStage])),
+            ("Undo last move", Bindings.groupTitle([.undo])),
+            ("Next layout for this desktop", Bindings.groupTitle([.nextLayout])),
+            ("Show layout", Bindings.groupTitle([.showLayout])),
+            ("Edit this desktop's layout", Bindings.groupTitle([.editLayout])),
+            ("Apply preset 1–9", Bindings.groupTitle((1...9).map { .preset($0) })),
             ("Drop into a zone while dragging", "hold ⇧ (⌥ spans)"),
             ("Split a zone in half while dragging", "pause over it"),
         ]
@@ -276,18 +262,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return s
     }
 
-    private func gapMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Gaps", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        for g: CGFloat in [0, 4, 8, 12, 16, 24] {
-            let entry = ActionMenuItem(g == 0 ? "None" : "\(Int(g)) pt") { Settings.shared.gap = g }
-            entry.state = Settings.shared.gap == g ? .on : .off
-            sub.addItem(entry)
-        }
-        item.submenu = sub
-        return item
-    }
-
     private func menuItem(_ title: String, _ action: Action) -> NSMenuItem {
         let shortcut = Bindings.shortcut(for: action)
         let item = ActionMenuItem(title, key: shortcut?.keyEquivalent ?? "", modifiers: shortcut?.modifiers ?? []) {
@@ -297,16 +271,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    private static func toggleLaunchAtLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            NSApp.activate(ignoringOtherApps: true)
-            NSAlert(error: error).runModal()
-        }
-    }
 }

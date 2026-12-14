@@ -31,6 +31,16 @@ final class LayoutEditor: NSObject {
         }
     }
 
+    /// Edits a given layout on the screen under the pointer (from Settings): yours in place, built-ins as a copy.
+    func edit(_ layout: Layout) {
+        let screen = Self.targetScreen
+        if LayoutStore.shared.isCustom(layout) {
+            open(zones: layout.zones, name: layout.name, editing: layout.id, symbol: layout.symbol, on: screen)
+        } else {
+            open(zones: layout.zones, name: LayoutStore.shared.nextName(base: Self.baseName(layout)), editing: nil, on: screen)
+        }
+    }
+
     /// A new layout, starting from the desktop's current one.
     func newLayout() {
         let screen = Self.targetScreen

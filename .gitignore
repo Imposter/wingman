@@ -5,4 +5,3 @@
 /dist/
 *.xcodeproj/
 xcuserdata/
-/spikes/*/build/

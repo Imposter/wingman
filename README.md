@@ -97,9 +97,13 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 - **Liquid Glass** on macOS 26 and later, vibrancy on older systems
 - Follows light/dark mode and your accent color
 - Stays clear of macOS's own <kbd>⌃</kbd>-arrow Spaces shortcuts and the Globe tiling shortcuts
+- A proper **Settings** window (<kbd>⌘</kbd><kbd>,</kbd> from the menu): every shortcut can be changed or turned off
 - Nothing leaves your Mac: no accounts, no network access, no analytics
 
 ## ⌨️ Shortcuts
+
+These are the defaults. To change one, open **Settings → Shortcuts**, click it and type a new one
+(<kbd>⌫</kbd> turns it off, <kbd>Esc</kbd> cancels).
 
 <details open>
 <summary><b>Moving windows</b></summary>
@@ -219,7 +223,19 @@ open -g wingman://layout/focus      # next-layout, show-layout
 open -g wingman://edit-layout       # new-layout, capture-layout
 open -g wingman://preset/Coding     # or preset/1; save-preset/<name> saves this desktop without asking
 open -g wingman://add-rule          # always put the front app in its current zone
+open wingman://settings
 ```
+
+In the Shortcuts app, use the **Open URLs** action with any of these links.
+
+## 📥 Install
+
+```bash
+brew install --cask imposter/tap/wingman
+```
+
+Or download the `.dmg` from [Releases](https://github.com/Imposter/wingman/releases). On first launch, allow Wingman
+under **System Settings → Privacy & Security → Accessibility**.
 
 ## 🛠 Build from source
 
@@ -255,6 +271,8 @@ Sources/Wingman/
 ├── LayoutStore.swift            your layouts, saved as JSON
 ├── LayoutEditor.swift           the full-screen layout editor
 ├── EditorModel.swift            split / divider / merge / capture logic behind it
+├── SettingsWindow.swift         Settings: general, shortcut recorder, layouts, presets, rules
+├── Presets.swift · PresetUI.swift  presets, app rules and their menus and dialogs
 ├── ZonePicker.swift             ⌃⌥Space glass picker
 ├── DragSnap.swift               ⇧-drag into zones
 ├── MissionControlOverlay.swift  zone grids and drops in Mission Control
@@ -274,8 +292,6 @@ contain anything from your screen. To regenerate them:
 swift build && WINGMAN_RENDER_DEMO=docs .build/debug/Wingman
 ```
 
-[`DESIGN.md`](DESIGN.md) has the design, the research behind it and what's been measured about Mission Control.
-
 </details>
 
 ## 🗺️ Roadmap
@@ -284,7 +300,8 @@ swift build && WINGMAN_RENDER_DEMO=docs .build/debug/Wingman
 - [x] **M2:** zone picker, ⇧-drag, zones and drops in Mission Control
 - [x] **M3:** layout editor and window-position capture
 - [x] **M4:** desktop names, presets (with launching missing apps and minimizing others), app → zone rules, presets that apply when their displays connect
-- [ ] **M5:** App Intents and Shortcuts actions, a Settings window with rebindable shortcuts, signed releases and a Homebrew cask
+- [x] **M5:** a Settings window, rebindable shortcuts, signed and notarized releases (with the secrets set), a Homebrew cask
+- [ ] Native Shortcuts actions (App Intents). Until then, Shortcuts can run any `wingman://` URL with **Open URLs**
 
 ## 🚀 Releasing
 
@@ -301,7 +318,9 @@ git push origin v0.1.0
 `.github/workflows/release.yml` builds a universal app, packages a `.dmg` and `.zip`, attests their build provenance
 and creates a GitHub Release. Tags with a suffix such as `v0.2.0-beta.1` become pre-releases. With the optional
 `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY` and `NOTARY_*` secrets, releases are
-Developer ID signed and notarized; without them they're ad-hoc signed.
+Developer ID signed and notarized; without them they're ad-hoc signed. Stable releases then update the cask in
+[`Imposter/homebrew-tap`](https://github.com/Imposter/homebrew-tap) when the `HOMEBREW_TAP_TOKEN` secret is set
+(see `.github/workflows/homebrew.yml`).
 
 ## 📄 License
 

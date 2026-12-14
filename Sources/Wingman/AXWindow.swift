@@ -31,7 +31,6 @@ struct AXWindow {
     var subrole: String { element.value(kAXSubroleAttribute) ?? "" }
     var isMinimized: Bool { element.value(kAXMinimizedAttribute) ?? false }
     var isFullScreen: Bool { element.value("AXFullScreen") ?? false }
-    var isResizable: Bool { element.isSettable(kAXSizeAttribute) }
     var isMovable: Bool { element.isSettable(kAXPositionAttribute) }
 
     /// A normal, movable window: not a sheet, dialog, palette, minimized or full-screen window.
@@ -54,10 +53,6 @@ struct AXWindow {
     func setSize(_ s: CGSize) {
         var s = s
         if let v = AXValueCreate(.cgSize, &s) { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, v) }
-    }
-
-    func raise() {
-        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     }
 }
 
