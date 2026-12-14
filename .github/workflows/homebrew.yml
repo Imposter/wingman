@@ -69,7 +69,8 @@ jobs:
             echo "::error::$VERSION is a pre-release; the tap only tracks stable releases"
             exit 1
           fi
-          curl -fsSL -o "$RUNNER_TEMP/Wingman.dmg" \
+          # A just-published release's files can take a moment to be downloadable.
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/Wingman.dmg" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Wingman-$V.dmg"
           SHA=$(sha256sum "$RUNNER_TEMP/Wingman.dmg" | cut -d' ' -f1)
           mkdir -p tap/Casks
