@@ -29,6 +29,10 @@ enum Engine {
         let frame: CGRect
     }
     private static var snapped: [CGWindowID: Snapped] = [:]
+    /// Each window's frame from before Wingman first moved it, and where Wingman last put it. A window
+    /// you've moved or resized yourself since then starts over from its new frame.
+    private static var originals: [CGWindowID: CGRect] = [:]
+    private static var placed: [CGWindowID: CGRect] = [:]
     /// Windows Wingman moved in the last moment, so the arrival watcher doesn't react to its own moves.
     private(set) static var recentlyMoved: [CGWindowID: Date] = [:]
     private static let eps: CGFloat = 0.001
@@ -119,6 +123,50 @@ enum Engine {
         let unit = CGRect(x: (1 - width) / 2, y: 0, width: width, height: 1)
         let target = Geometry.pixelRect(unit: unit, in: t.screen.axVisibleFrame, gap: Settings.shared.gap)
         apply(t, target, zones: nil)
+    }
+
+    /// Takes the focused window out of its zone, back to the size it had before Wingman moved it, centred
+    /// where it is now. ⌃⌥Z puts it back.
+    static func restore() {
+        guard let t = focusedTarget(), let id = t.id else { return }
+        guard let size = originalSize(of: id, frame: t.frame) else { return NSSound.beep() }
+        let visible = t.screen.axVisibleFrame
+        var target = CGRect(x: t.frame.midX - size.width / 2, y: t.frame.midY - size.height / 2,
+                            width: min(size.width, visible.width), height: min(size.height, visible.height))
+        target.origin.x = min(max(target.minX, visible.minX), visible.maxX - target.width)
+        target.origin.y = min(max(target.minY, visible.minY), visible.maxY - target.height)
+        release(t, to: target)
+    }
+
+    /// The size a window had before Wingman sized it, if it still has the size Wingman gave it (it may have
+    /// been dragged since, which is fine; a resize of your own means there's nothing to restore).
+    static func originalSize(of id: CGWindowID, frame: CGRect) -> CGSize? {
+        guard let original = originals[id], let placed = placed[id] else { return nil }
+        func same(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) <= 4 && abs(a.height - b.height) <= 4 }
+        guard same(placed.size, frame.size), !same(original.size, frame.size) else { return nil }
+        return original.size
+    }
+
+    /// Gives a window you're dragging out of its zone its original size back, keeping the same spot of
+    /// the title bar under the pointer.
+    static func restoreForDrag(window: AXWindow, id: CGWindowID, startFrame: CGRect, pointer: CGPoint) -> Bool {
+        guard let size = originalSize(of: id, frame: startFrame), let now = window.frame,
+              let screen = NSScreen.best(for: now) else { return false }
+        let along = (pointer.x - now.minX) / max(now.width, 1)
+        let target = CGRect(x: pointer.x - along * size.width, y: now.minY, width: size.width, height: size.height)
+        let layout = Settings.shared.layout(for: screen)
+        release(Target(window: window, id: id, frame: startFrame, screen: screen, layout: layout), to: target)
+        return true
+    }
+
+    private static func release(_ t: Target, to target: CGRect) {
+        guard let id = t.id else { return }
+        History.push(t.frame, for: id)
+        recentlyMoved[id] = Date()
+        Mover.move(t.window, to: target)
+        snapped[id] = nil
+        originals[id] = nil
+        placed[id] = nil
     }
 
     static func undo() {
@@ -432,10 +480,16 @@ enum Engine {
         if let id = t.id {
             History.push(t.frame, for: id)
             recentlyMoved[id] = Date()
+            // The first Wingman move, or the first since you arranged the window yourself.
+            let resized = placed[id].map { abs($0.width - t.frame.width) > 4 || abs($0.height - t.frame.height) > 4 } ?? true
+            if originals[id] == nil || resized {
+                originals[id] = t.frame
+            }
         }
         let actual = Mover.move(t.window, to: target)
         if let id = t.id {
             snapped[id] = zones.map { Snapped(layoutID: t.layout.id, zones: $0, displayID: t.screen.displayID, frame: actual) }
+            placed[id] = actual
         }
         return actual
     }

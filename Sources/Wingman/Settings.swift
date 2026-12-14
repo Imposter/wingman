@@ -18,6 +18,12 @@ final class Settings {
     }
 
     /// Hold ⇧ while dragging a window to drop it into a zone.
+    /// Dragging a snapped window away gives it back the size it had before it was snapped.
+    var restoreOnDragOut: Bool {
+        get { defaults.object(forKey: "restoreOnDragOut") == nil ? true : defaults.bool(forKey: "restoreOnDragOut") }
+        set { defaults.set(newValue, forKey: "restoreOnDragOut") }
+    }
+
     var dragSnap: Bool {
         get { defaults.object(forKey: "dragSnap") == nil ? true : defaults.bool(forKey: "dragSnap") }
         set { defaults.set(newValue, forKey: "dragSnap") }

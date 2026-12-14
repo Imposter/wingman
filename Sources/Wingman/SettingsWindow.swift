@@ -141,6 +141,7 @@ final class GeneralModel: ObservableObject {
     @Published var snapOnArrival = Settings.shared.snapOnArrival
     @Published var swap = Settings.shared.swapOnSnap
     @Published var dragSnap = Settings.shared.dragSnap
+    @Published var restoreOnDragOut = Settings.shared.restoreOnDragOut
     @Published var mcZones = Settings.shared.missionControlZones
     @Published var gap = Double(Settings.shared.gap)
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -155,6 +156,8 @@ private struct GeneralTab: View {
             Section("Snapping") {
                 Toggle("Shift-drag windows into zones", isOn: $m.dragSnap)
                     .onChange(of: m.dragSnap) { _, v in Settings.shared.dragSnap = v }
+                Toggle("Restore a window's size when you drag it out of its zone", isOn: $m.restoreOnDragOut)
+                    .onChange(of: m.restoreOnDragOut) { _, v in Settings.shared.restoreOnDragOut = v }
                 Toggle("Swap windows when snapping onto one", isOn: $m.swap)
                     .onChange(of: m.swap) { _, v in Settings.shared.swapOnSnap = v }
                 LabeledContent("Gaps") {
@@ -198,7 +201,7 @@ private struct ShortcutsTab: View {
         let d: [Direction] = [.left, .right, .up, .down]
         return [
             ("Moving windows", d.map { .move($0) } + d.map { .grow($0) } + d.map { .shrink($0) }
-                + [.maximize, .centerStage, .undo]),
+                + [.maximize, .centerStage, .undo, .restore]),
             ("Zones", (1...9).map { .zone($0) }),
             ("Layouts", [.picker, .nextLayout, .showLayout, .editLayout]),
             ("Presets", (1...9).map { .preset($0) }),

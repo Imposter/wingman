@@ -119,6 +119,7 @@ These are the defaults. To change one, open **Settings → Shortcuts**, click it
 | Fill the screen / restore | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>↩</kbd> |
 | Center stage (40% wide on 32:9, 50% on 21:9) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> |
 | Undo the last move of that window | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Z</kbd> |
+| Take out of its zone, back to its original size | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌫</kbd> · or just drag it away |
 | Drop into a zone while dragging | hold <kbd>⇧</kbd> (<kbd>⌥</kbd> spans · pause in a zone to split it, on a line to merge) |
 
 At a screen edge, a window spanning several zones collapses to the last one, and a single zone moves to the next display.
@@ -220,7 +221,7 @@ Every action is a link, so it works from scripts, Shortcuts, Raycast or Alfred. 
 ```bash
 open -g wingman://move/right        # also left, up, down; grow/<dir>, shrink/<dir>
 open -g wingman://zone/2
-open -g wingman://maximize          # center, undo, picker
+open -g wingman://maximize          # center, undo, restore, picker
 open -g wingman://layout/focus      # next-layout, show-layout
 open -g wingman://edit-layout       # new-layout, capture-layout
 open -g wingman://preset/Coding     # or preset/1; save-preset/<name> saves this desktop without asking

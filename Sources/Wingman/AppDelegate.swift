@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "maximize": Engine.toggleMaximize()
             case "center": Engine.centerStage()
             case "undo": Engine.undo()
+            case "restore": Engine.restore()
             case "next-layout": Engine.cycleLayout()
             case "show-layout": Engine.showLayout()
             case "picker": ZonePicker.shared.toggle()
@@ -214,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         sub.addItem(.separator())
         sub.addItem(menuItem("Fill Screen", .maximize))
+        sub.addItem(menuItem("Take Out of Zone", .restore))
         sub.addItem(menuItem("Center Stage", .centerStage))
         sub.addItem(menuItem("Undo Last Move", .undo))
         item.submenu = sub
@@ -234,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Fill screen / restore", Bindings.groupTitle([.maximize])),
             ("Center stage", Bindings.groupTitle([.centerStage])),
             ("Undo last move", Bindings.groupTitle([.undo])),
+            ("Take out of zone (original size)", Bindings.groupTitle([.restore])),
             ("Next layout for this desktop", Bindings.groupTitle([.nextLayout])),
             ("Show layout", Bindings.groupTitle([.showLayout])),
             ("Edit this desktop's layout", Bindings.groupTitle([.editLayout])),

@@ -15,6 +15,7 @@ final class DragSnap {
     private var window: AXWindow?
     private var startFrame: CGRect?
     private var isWindowDrag = false
+    private var restoredSize = false
     private var lastPoint: CGPoint = .zero
     private var lastUpdate = Date.distantPast
 
@@ -48,6 +49,7 @@ final class DragSnap {
         guard downPoint != nil, !inMissionControl, Settings.shared.dragSnap else { return }
         // Find the window while the pointer is still on it, so pressing ⇧ later in the drag works too.
         probe()
+        if !flags.contains(.maskShift) { restoreSizeIfDraggedOut(to: point) }
         guard flags.contains(.maskShift) else {
             if overlay != nil { cancel() }
             return
@@ -120,6 +122,18 @@ final class DragSnap {
         let resized = abs(now.width - start.width) > 2 || abs(now.height - start.height) > 2
         isWindowDrag = moved && !resized
         return isWindowDrag
+    }
+
+    /// A window snapped into a zone gets its original size back once you start dragging it away (without ⇧).
+    private func restoreSizeIfDraggedOut(to point: CGPoint) {
+        guard !restoredSize, Settings.shared.restoreOnDragOut, let window, let id = window.windowID,
+              let start = startFrame, let now = window.frame else { return }
+        let moved = hypot(now.minX - start.minX, now.minY - start.minY) > 6
+        let resized = abs(now.width - start.width) > 2 || abs(now.height - start.height) > 2
+        guard moved || resized else { return }
+        restoredSize = true // decided for this drag, either way
+        guard moved, !resized else { return }
+        _ = Engine.restoreForDrag(window: window, id: id, startFrame: start, pointer: point)
     }
 
     /// Looks up the window under the mouse-down point, once per drag.
@@ -236,6 +250,7 @@ final class DragSnap {
     private func reset() {
         downPoint = nil
         probed = false
+        restoredSize = false
         window = nil
         startFrame = nil
         isWindowDrag = false
