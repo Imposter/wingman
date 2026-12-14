@@ -44,6 +44,11 @@ final class MissionControlOverlay: NSObject {
     private var closing = false
     private var closingSince = Date.distantPast
     private var previousY: [UInt64: CGFloat] = [:]
+    /// The grids appear only once the Spaces bar has fully expanded and its thumbnails have stopped moving.
+    private var revealed = false
+    private var thumbnailsSince: Date?
+    private var settledSince: Date?
+    private var lastFrames = ""
 
     private var debug = false
     private var debugSignature = ""
@@ -181,12 +186,47 @@ final class MissionControlOverlay: NSObject {
         }
     }
 
+    // MARK: Waiting for the bar to expand
+
+    private func resetReveal() {
+        revealed = false
+        thumbnailsSince = nil
+        settledSince = nil
+        lastFrames = ""
+    }
+
+    /// Hovering the top of the screen slides the Spaces bar open over about a third of a second. Showing
+    /// the grids during that slide looks jumpy, so they wait until the bar is fully open (202 pt tall on
+    /// macOS 27, against 96 collapsed), the thumbnails are fully on screen and haven't moved for a
+    /// moment, then fade in. Once shown they follow the thumbnails, for example when a desktop is removed.
+    private func updateReveal(retracting: Bool) {
+        let expanded = bars.contains { $0.height >= 150 }
+        let onScreen = !thumbnails.isEmpty && thumbnails.allSatisfy { $0.frame.minY >= 0 }
+        guard expanded, onScreen, !retracting else { return resetReveal() }
+        guard !revealed else { return }
+        let now = Date()
+        if thumbnailsSince == nil { thumbnailsSince = now }
+        let frames = thumbnails.map { "\($0.frame)" }.joined(separator: "|")
+        if frames != lastFrames {
+            lastFrames = frames
+            settledSince = now
+        }
+        let d = UserDefaults.standard
+        let minimum = d.object(forKey: "mcRevealDelay") == nil ? 0.3 : d.double(forKey: "mcRevealDelay")
+        if let settledSince, now.timeIntervalSince(settledSince) >= 0.08,
+           let thumbnailsSince, now.timeIntervalSince(thumbnailsSince) >= minimum {
+            revealed = true
+            if debug { trace("MC +\(Int(now.timeIntervalSince(debugStart) * 1000)) ms: grids shown") }
+        }
+    }
+
     // MARK: Live updates while Mission Control is open
 
     private func begin() {
         guard displayLink == nil, let screen = NSScreen.screens.first else { return }
         closing = false
         previousY = [:]
+        resetReveal()
         debug = UserDefaults.standard.bool(forKey: "debugMissionControl")
         debugStart = Date()
         debugSignature = ""
@@ -223,12 +263,13 @@ final class MissionControlOverlay: NSObject {
         let ys = Dictionary(thumbnails.map { ($0.space.id, $0.frame.minY) }, uniquingKeysWith: { a, _ in a })
         let retracting = !thumbnails.isEmpty && thumbnails.allSatisfy { t in previousY[t.space.id].map { t.frame.minY < $0 - 0.5 } ?? false }
         previousY = ys
+        updateReveal(retracting: retracting)
 
         let draggingWindow = isDraggingWindow && dragged != nil
         let hovered = isDraggingWindow ? pointer.flatMap { hit($0) } : nil
         let mainArea = draggingWindow && hovered == nil ? pointer.flatMap { mainAreaZone(at: $0) } : nil
         for screen in NSScreen.screens {
-            let thumbs = retracting ? [] : thumbnails.filter { $0.screen === screen }
+            let thumbs = revealed ? thumbnails.filter { $0.screen === screen } : []
             let id = screen.displayID
             // While a window is dragged, the current desktop's zones show over the big window area too.
             let screenZones: (Layout, Int?)? = draggingWindow && pointer.flatMap({ NSScreen.best(for: CGRect(origin: $0, size: CGSize(width: 1, height: 1))) }) === screen
@@ -481,9 +522,18 @@ private final class OverlayHost {
                 layers.update(t, origin: origin, hoveredZone: hovered?.space == t.space.id ? hovered?.zone : nil,
                               anyHover: hovered != nil, scale: scale)
             }
+            let appearing = thumbLayers.isEmpty && !thumbnails.isEmpty
             for (id, layers) in thumbLayers where !seen.contains(id) {
                 layers.remove()
                 thumbLayers[id] = nil
+            }
+            if appearing {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0
+                fade.toValue = 1
+                fade.duration = 0.18
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                for layers in thumbLayers.values { layers.fadeIn(fade) }
             }
             updateScreenZones(screenZones, screen: screen, origin: origin, top: top)
             CATransaction.commit()
@@ -496,6 +546,10 @@ private final class OverlayHost {
 private final class ThumbLayers {
     private let container = CALayer()
     private var zones: [CALayer] = []
+
+    func fadeIn(_ animation: CAAnimation) {
+        container.add(animation, forKey: "fade")
+    }
     private let pill = CALayer()
     private let text = CATextLayer()
     private var layoutID = ""
