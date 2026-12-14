@@ -60,12 +60,13 @@ final class DragSnap {
         }
         let zones = overlay.highlight
         let screen = overlay.screen
+        let start = startFrame
         overlay.hide()
         guard !zones.isEmpty else { return }
         // Let the app finish its own drag before resizing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             MainActor.assumeIsolated {
-                _ = Engine.snap(window: window, id: id, zones: zones, layout: layout, screen: screen)
+                _ = Engine.snap(window: window, id: id, zones: zones, layout: layout, screen: screen, from: start)
             }
         }
     }

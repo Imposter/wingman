@@ -142,6 +142,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         arrive.toolTip = "When you move a window to another desktop (Mission Control, dragging, ⌃← / ⌃→), place it in the first free zone of that desktop's layout."
         arrive.isEnabled = SkyLight.isAvailable
         menu.addItem(arrive)
+        let swap = ActionMenuItem("Swap Windows When Snapping onto One") { Settings.shared.swapOnSnap.toggle() }
+        swap.state = Settings.shared.swapOnSnap ? .on : .off
+        menu.addItem(swap)
         let drag = ActionMenuItem("Shift-Drag Windows into Zones") { Settings.shared.dragSnap.toggle() }
         drag.state = Settings.shared.dragSnap ? .on : .off
         drag.toolTip = "Hold ⇧ while dragging a window to see the zones and drop it into one. Add ⌥ to span zones."

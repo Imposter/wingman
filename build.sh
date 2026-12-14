@@ -6,12 +6,18 @@
 # Environment:
 #   WINGMAN_VERSION        marketing version, e.g. 0.2.0 (default: from Info.plist)
 #   WINGMAN_BUILD          build number (default: 1)
+#   WINGMAN_UNIVERSAL=1    build arm64 + x86_64 (requires full Xcode)
 #   WINGMAN_SIGN_IDENTITY  codesign identity (default: the local "Wingman Development" identity)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/Wingman"
+ARCH_FLAGS=()
+if [ "${WINGMAN_UNIVERSAL:-0}" = "1" ]; then
+  ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
+
+swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+BIN="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)/Wingman"
 
 APP=build/Wingman.app
 rm -rf "$APP"
@@ -54,7 +60,8 @@ fi
 codesign "${SIGN_FLAGS[@]}" "$APP" 2>&1 | grep -v "replacing existing signature" || true
 codesign --verify --strict "$APP"
 echo "Signed with: $SIGNED_WITH"
-echo "Built $APP ($(du -sh "$APP" | cut -f1))"
+VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
+echo "Built $APP v$VERSION ($(lipo -archs "$APP/Contents/MacOS/Wingman"), $(du -sh "$APP" | cut -f1))"
 
 for arg in "$@"; do
   case "$arg" in

@@ -1,0 +1,152 @@
+name: Release
+
+# Push a tag like v1.2.0 (or v1.2.0-beta.1 for a pre-release) to publish a GitHub Release
+# with a universal .dmg and .zip.
+#
+# Optional repository secrets — when present the app is Developer ID signed and notarized;
+# otherwise it ships ad-hoc signed (users click Open Anyway in Privacy & Security on first launch):
+#   MACOS_CERTIFICATE           base64 of a Developer ID Application .p12
+#   MACOS_CERTIFICATE_PASSWORD  password for that .p12
+#   MACOS_SIGNING_IDENTITY      e.g. "Developer ID Application: Jane Doe (TEAMID)"
+#   NOTARY_APPLE_ID / NOTARY_TEAM_ID / NOTARY_PASSWORD (app-specific password)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag to create, e.g. v1.2.0
+        required: true
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # Sigstore signing for build attestations
+  attestations: write   # store the attestations on the repo
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & publish
+    runs-on: macos-26
+    env:
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+      HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_PASSWORD != '' && secrets.MACOS_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate version
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Version must look like v1.2.3 or v1.2.3-beta.1 (got '$VERSION')"
+            exit 1
+          fi
+
+      - name: Import signing certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          CERT: ${{ secrets.MACOS_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "WINGMAN_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build universal app
+        env:
+          WINGMAN_UNIVERSAL: "1"
+          WINGMAN_VERSION: ${{ env.VERSION }}
+          WINGMAN_BUILD: ${{ github.run_number }}
+        run: ./build.sh
+
+      - name: Notarize app
+        if: env.HAS_NOTARY == 'true'
+        env:
+          APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          ditto -c -k --keepParent build/Wingman.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+            --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$PASSWORD" --wait
+          xcrun stapler staple build/Wingman.app
+
+      - name: Package
+        run: scripts/package.sh "$VERSION"
+
+      - name: Sign & notarize disk image
+        if: env.HAS_NOTARY == 'true'
+        env:
+          APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          DMG=$(ls dist/*.dmg)
+          codesign --force --timestamp --sign "$WINGMAN_SIGN_IDENTITY" "$DMG"
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$PASSWORD" --wait
+          xcrun stapler staple "$DMG"
+          (cd dist && shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
+
+      # Free for public repos: a Sigstore-signed provenance record proving each file was built
+      # by this workflow from this commit. Verify with `gh attestation verify <file> --repo <owner>/<repo>`.
+      - name: Attest build provenance
+        uses: actions/attest@v4   # generates SLSA build provenance by default
+        with:
+          subject-path: |
+            dist/*.dmg
+            dist/*.zip
+
+      - name: Write release notes
+        run: |
+          {
+            echo "## Install"
+            echo
+            echo "1. Download **Wingman-${VERSION#v}.dmg** and drag Wingman to Applications."
+            if [ "$HAS_NOTARY" != "true" ]; then
+              echo "2. This build isn't notarized, so the first launch shows *\"Apple could not verify Wingman\"*. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Wingman (once)."
+              echo "3. Allow Wingman under System Settings → Privacy & Security → Accessibility when asked."
+            else
+              echo "2. Allow Wingman under System Settings → Privacy & Security → Accessibility when asked."
+            fi
+            echo
+            echo "Universal binary (Apple silicon + Intel) · macOS 14 Sonoma or later."
+            echo
+            echo "## Verify"
+            echo
+            echo "Every file has a signed build-provenance attestation. With the GitHub CLI:"
+            echo
+            echo '```bash'
+            echo "gh attestation verify Wingman-${VERSION#v}.dmg --repo $GITHUB_REPOSITORY"
+            echo '```'
+            echo
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE=()
+          [[ "$VERSION" == *-* ]] && PRERELEASE=(--prerelease)
+          gh release create "$VERSION" dist/* \
+            --title "Wingman $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --generate-notes \
+            --target "$GITHUB_SHA" \
+            ${PRERELEASE[@]+"${PRERELEASE[@]}"}
+
+      - name: Clean up keychain
+        if: always() && env.HAS_SIGNING == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

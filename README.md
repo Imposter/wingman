@@ -12,6 +12,7 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
+[![CI](https://github.com/Imposter/wingman/actions/workflows/ci.yml/badge.svg)](https://github.com/Imposter/wingman/actions/workflows/ci.yml)
 ![Status](https://img.shields.io/badge/status-early%20development-FF9F0A)
 ![Binary size](https://img.shields.io/badge/binary-~900%20KB-34C759)
 
@@ -40,6 +41,7 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 - **Move through zones** with <kbd>⌃</kbd><kbd>⌥</kbd> + arrows, on even, uneven (¼ ½ ¼) and stacked layouts
 - **Grow and shrink** a window across zone edges
 - **Zone picker** (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>): one letter snaps, two letters span
+- **Snap onto a window and they swap places** instead of stacking (growing still overlaps)
 - Fill the screen, **center stage**, and per-window undo
 - Everything is also a `wingman://` link for scripts and Shortcuts
 
@@ -254,6 +256,23 @@ swift build && WINGMAN_RENDER_DEMO=docs .build/debug/Wingman
 - [x] **M3:** layout editor and window-position capture
 - [ ] **M4:** presets that put specific apps back in their zones, app → zone rules, profiles that switch with your displays
 - [ ] **M5:** App Intents and Shortcuts actions, a Settings window with rebindable shortcuts, signed releases and a Homebrew cask
+
+## 🚀 Releasing
+
+CI runs on every push and pull request (`.github/workflows/ci.yml`): a universal build on the newest and previous
+macOS SDKs, bundle and signature checks, a launch smoke test, and a downloadable `.dmg` artifact.
+
+To publish a release, push a version tag:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` builds a universal app, packages a `.dmg` and `.zip`, attests their build provenance
+and creates a GitHub Release. Tags with a suffix such as `v0.2.0-beta.1` become pre-releases. With the optional
+`MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY` and `NOTARY_*` secrets, releases are
+Developer ID signed and notarized; without them they're ad-hoc signed.
 
 ## 📄 License
 

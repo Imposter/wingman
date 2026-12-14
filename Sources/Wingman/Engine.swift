@@ -70,9 +70,9 @@ enum Engine {
         let edges = edges(of: t.layout, across: span, horizontal: dir.isHorizontal)
         let (lo, hi) = bounds(span, dir.isHorizontal)
         if dir.isForward, let nh = edges.first(where: { $0 > hi + eps }) {
-            snap(t, unit: replacing(span, dir.isHorizontal, (lo, nh)))
+            snap(t, unit: replacing(span, dir.isHorizontal, (lo, nh)), swap: false)
         } else if !dir.isForward, let nl = edges.last(where: { $0 < lo - eps }) {
-            snap(t, unit: replacing(span, dir.isHorizontal, (nl, hi)))
+            snap(t, unit: replacing(span, dir.isHorizontal, (nl, hi)), swap: false)
         } else {
             NSSound.beep()
         }
@@ -86,9 +86,9 @@ enum Engine {
         let edges = edges(of: t.layout, across: span, horizontal: dir.isHorizontal)
         let (lo, hi) = bounds(span, dir.isHorizontal)
         if dir.isForward, let ph = edges.last(where: { $0 < hi - eps }), ph > lo + eps {
-            snap(t, unit: replacing(span, dir.isHorizontal, (lo, ph)))
+            snap(t, unit: replacing(span, dir.isHorizontal, (lo, ph)), swap: false)
         } else if !dir.isForward, let pl = edges.first(where: { $0 > lo + eps }), pl < hi - eps {
-            snap(t, unit: replacing(span, dir.isHorizontal, (pl, hi)))
+            snap(t, unit: replacing(span, dir.isHorizontal, (pl, hi)), swap: false)
         } else {
             NSSound.beep()
         }
@@ -109,7 +109,7 @@ enum Engine {
         if t.frame.approximatelyEquals(target, tolerance: 4), let id = t.id, History.peek(for: id) != nil {
             return undo()
         }
-        snap(t, zones: Set(t.layout.zones.indices), exact: target)
+        snap(t, zones: Set(t.layout.zones.indices), exact: target, swap: false)
     }
 
     /// A centred, comfortably narrow window: one wide window is hard to read on an ultrawide.
@@ -152,12 +152,15 @@ enum Engine {
         ZoneFlash.show(Settings.shared.layout(for: screen), on: screen, highlight: highlight)
     }
 
-    /// Snaps any window (used for windows arriving on a Space).
+    /// Snaps any window (Shift-drag, Mission Control drops and windows arriving on a Space).
+    /// `from` is where the window was before a drag moved it; `arriving` means it came from another desktop.
+    /// Both decide where a window already in those zones goes when the two swap.
     @discardableResult
-    static func snap(window: AXWindow, id: CGWindowID, zones: Set<Int>, layout: Layout, screen: NSScreen) -> CGRect? {
+    static func snap(window: AXWindow, id: CGWindowID, zones: Set<Int>, layout: Layout, screen: NSScreen,
+                     from origin: CGRect? = nil, arriving: Bool = false) -> CGRect? {
         guard let frame = window.frame else { return nil }
         let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
-        return snap(t, zones: zones)
+        return snap(t, zones: zones, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current)
     }
 
     /// Snaps the focused window into some zones of a layout (used by the zone picker).
@@ -243,17 +246,106 @@ enum Engine {
         snap(moved, zones: zones)
     }
 
-    private static func snap(_ t: Target, unit: CGRect) {
+    private static func snap(_ t: Target, unit: CGRect, swap: Bool = true) {
         let zones = zones(inside: unit, of: t.layout)
         guard !zones.isEmpty else { return NSSound.beep() }
-        snap(t, zones: zones)
+        snap(t, zones: zones, swap: swap)
     }
 
     @discardableResult
-    private static func snap(_ t: Target, zones: Set<Int>, exact: CGRect? = nil) -> CGRect {
+    private static func snap(_ t: Target, zones: Set<Int>, exact: CGRect? = nil, swap: Bool = true,
+                             origin: Origin = .current) -> CGRect {
         let target = exact ?? Geometry.pixelRect(unit: t.layout.unitRect(zones), in: t.screen.axVisibleFrame,
                                                  gap: Settings.shared.gap)
-        return apply(t, target, zones: zones)
+        // Work out the swap before moving, while the other window is still where it was.
+        let trade = swap && Settings.shared.swapOnSnap ? swapPlan(for: t, into: zones, origin: origin) : nil
+        let actual = apply(t, target, zones: zones)
+        if let trade {
+            trace("swapped with the window in zones \(trade.occupant.zones.map { $0 + 1 }.sorted())")
+            if let to = trade.zones {
+                snap(trade.occupant.target, zones: to, swap: false)
+            } else if let rect = trade.rect {
+                apply(trade.occupant.target, rect, zones: nil)
+            }
+        }
+        return actual
+    }
+
+    // MARK: Swapping
+
+    /// Where a snapped window came from, which is where a window it displaces goes.
+    enum Origin {
+        case current            // its frame right now
+        case frame(CGRect)      // where a drag started
+        case elsewhere          // another desktop
+    }
+
+    private struct Occupant {
+        let target: Target
+        let zones: Set<Int>
+    }
+
+    /// When a window is snapped into zones another window already fills, that window takes the moving
+    /// window's old zones (or its exact old frame if it wasn't in a zone), so the two trade places.
+    private static func swapPlan(for t: Target, into zones: Set<Int>, origin: Origin) -> (occupant: Occupant, zones: Set<Int>?, rect: CGRect?)? {
+        guard let occupant = occupant(of: zones, for: t) else { return nil }
+        var before: CGRect?
+        switch origin {
+        case .current: before = t.frame
+        case .frame(let f): before = f
+        case .elsewhere: before = nil
+        }
+        let sameScreen = before.map { NSScreen.best(for: $0) === t.screen } ?? false
+        let old = before.flatMap { frame -> Set<Int>? in
+            if case .current = origin { return currentZones(t) }
+            return inferZones(frame: frame, layout: t.layout, screen: t.screen)
+        }
+        if sameScreen, let old {
+            let freed = old.subtracting(zones)
+            return freed.isEmpty ? nil : (occupant, freed, nil)
+        }
+        if sameScreen, let before {
+            return (occupant, nil, before)
+        }
+        // Coming from another screen or desktop: the other window moves to a free zone, if there is one.
+        let taken = occupiedZones(for: t).union(zones)
+        guard let free = t.layout.zones.indices.first(where: { !taken.contains($0) }) else { return nil }
+        return (occupant, [free], nil)
+    }
+
+    /// The frontmost other window whose zones all lie inside `zones`, on the same desktop.
+    private static func occupant(of zones: Set<Int>, for t: Target) -> Occupant? {
+        for (target, covered) in windowsInZones(for: t) where covered.isSubset(of: zones) {
+            return Occupant(target: target, zones: covered)
+        }
+        return nil
+    }
+
+    private static func occupiedZones(for t: Target) -> Set<Int> {
+        windowsInZones(for: t).reduce(into: Set<Int>()) { $0.formUnion($1.1) }
+    }
+
+    /// Other snapped windows on the target screen and desktop, front to back, with the zones they fill.
+    private static func windowsInZones(for t: Target) -> [(Target, Set<Int>)] {
+        let space = t.id.flatMap { Spaces.space(ofWindow: $0) } ?? Spaces.current(on: t.screen)?.id
+        let own = ProcessInfo.processInfo.processIdentifier
+        let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var result: [(Target, Set<Int>)] = []
+        var axCache: [pid_t: [AXWindow]] = [:]
+        for w in info {
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  let id = w[kCGWindowNumber as String] as? CGWindowID, id != t.id,
+                  let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != own,
+                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: dict), frame.width >= 120, frame.height >= 80,
+                  t.screen.axFrame.contains(frame.center),
+                  space == nil || Spaces.space(ofWindow: id) == space,
+                  let covered = inferZones(frame: frame, layout: t.layout, screen: t.screen) else { continue }
+            if axCache[pid] == nil { axCache[pid] = AXWindow.windows(of: pid) }
+            guard let window = axCache[pid]?.first(where: { $0.windowID == id }), window.isManageable else { continue }
+            result.append((Target(window: window, id: id, frame: frame, screen: t.screen, layout: t.layout), covered))
+        }
+        return result
     }
 
     @discardableResult

@@ -155,7 +155,8 @@ final class ArrivalWatcher {
                 pending[id] = nil
                 continue
             }
-            guard let target = Engine.snap(window: window, id: id, zones: [zone], layout: layout, screen: screen) else {
+            guard let target = Engine.snap(window: window, id: id, zones: [zone], layout: layout, screen: screen,
+                                           arriving: true) else {
                 pending[id] = nil
                 continue
             }

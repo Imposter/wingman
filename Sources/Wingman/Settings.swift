@@ -23,6 +23,12 @@ final class Settings {
         set { defaults.set(newValue, forKey: "dragSnap") }
     }
 
+    /// Snapping a window onto a zone another window fills makes the two trade places.
+    var swapOnSnap: Bool {
+        get { defaults.object(forKey: "swapOnSnap") == nil ? true : defaults.bool(forKey: "swapOnSnap") }
+        set { defaults.set(newValue, forKey: "swapOnSnap") }
+    }
+
     /// Draw each desktop's zones on its Mission Control thumbnail.
     var missionControlZones: Bool {
         get { defaults.object(forKey: "missionControlZones") == nil ? true : defaults.bool(forKey: "missionControlZones") }
