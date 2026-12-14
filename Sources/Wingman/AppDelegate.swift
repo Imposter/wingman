@@ -253,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Edit this desktop's layout", "⌃⌥E"),
             ("Apply preset 1–9", "⌃⌥⇧ 1…9"),
             ("Drop into a zone while dragging", "hold ⇧ (⌥ spans)"),
+            ("Split a zone in half while dragging", "pause over it"),
         ]
         for (title, keys) in rows {
             let row = NSMenuItem(title: "", action: nil, keyEquivalent: "")

@@ -163,6 +163,13 @@ enum Engine {
         return snap(t, zones: zones, swap: swap, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current)
     }
 
+    /// Puts a window into part of a zone (a half, from a Shift-drag split), with undo.
+    static func place(window: AXWindow, id: CGWindowID, unit: CGRect, layout: Layout, screen: NSScreen) {
+        guard let frame = window.frame else { return }
+        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
+        apply(t, Geometry.pixelRect(unit: unit, in: screen.axVisibleFrame, gap: Settings.shared.gap), zones: nil)
+    }
+
     /// Snaps the focused window into some zones of a layout (used by the zone picker).
     static func snapFocused(zones: Set<Int>, layout: Layout) {
         guard let t = focusedTarget(), !zones.isEmpty else { return }

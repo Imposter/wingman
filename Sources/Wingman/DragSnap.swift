@@ -2,7 +2,8 @@ import AppKit
 
 /// Hold ⇧ while dragging a window: the screen's zones fade in, the one under the pointer lights up,
 /// and letting go snaps the window into it. Add ⌥ to span from the zone you were in when you pressed
-/// it to the one under the pointer. Releasing ⇧ before letting go cancels.
+/// it to the one under the pointer. Releasing ⇧ before letting go cancels. Holding the pointer still over a
+/// zone for a moment splits it in half, so you can drop into either half.
 @MainActor
 final class DragSnap {
     static let shared = DragSnap()
@@ -18,6 +19,13 @@ final class DragSnap {
 
     private var overlay: ZoneOverlay?
     private var spanAnchor: Int?
+
+    /// Where the pointer came to rest, and the pending split if it stays there.
+    private var dwell: (zone: Int, point: CGPoint)?
+    private var dwellWork: DispatchWorkItem?
+    private var split: ZoneSplit?
+    private static let dwellTime: TimeInterval = 0.6
+    private static let dwellRadius: CGFloat = 24
 
     func mouseDown(at point: CGPoint, missionControlOpen: Bool) {
         reset()
@@ -61,7 +69,15 @@ final class DragSnap {
         let zones = overlay.highlight
         let screen = overlay.screen
         let start = startFrame
+        let split = self.split
         overlay.hide()
+        if let split, layout.zones.indices.contains(split.zone) {
+            let half = split.halves(of: layout.zones[split.zone].rect)[split.active]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                MainActor.assumeIsolated { Engine.place(window: window, id: id, unit: half, layout: layout, screen: screen) }
+            }
+            return
+        }
         guard !zones.isEmpty else { return }
         // Let the app finish its own drag before resizing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -102,18 +118,61 @@ final class DragSnap {
         let unit = Geometry.unitRect(of: CGRect(origin: point, size: .zero), in: screen.axVisibleFrame).origin
         guard let zone = layout.zones.indices.first(where: { layout.zones[$0].rect.contains(unit) }) else { return }
         if spanning {
+            endDwell()
+            split = nil
+            overlay.split = nil
             let anchor = spanAnchor ?? zone
             spanAnchor = anchor
             overlay.highlight = Engine.zones(inside: layout.unitRect([anchor, zone]), of: layout)
-        } else {
-            overlay.highlight = [zone]
+            return
         }
+        // Leaving a split zone joins it again.
+        if let s = split, s.zone != zone { split = nil }
+        if var s = split {
+            let r = layout.zones[zone].rect
+            s.active = s.sideBySide ? (unit.x < r.midX ? 0 : 1) : (unit.y < r.midY ? 0 : 1)
+            split = s
+            overlay.highlight = []
+            overlay.split = s
+            return
+        }
+        overlay.split = nil
+        overlay.highlight = [zone]
+        if dwell?.zone != zone || (dwell?.point.distance(to: point) ?? .infinity) > Self.dwellRadius {
+            startDwell(zone: zone, at: point, layout: layout, screen: screen)
+        }
+    }
+
+    /// Splits the zone if the pointer stays near `point` for a moment.
+    private func startDwell(zone: Int, at point: CGPoint, layout: Layout, screen: NSScreen) {
+        dwellWork?.cancel()
+        dwell = (zone, point)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.overlay != nil, self.spanAnchor == nil, self.split == nil,
+                      let d = self.dwell, d.zone == zone, self.lastPoint.distance(to: d.point) <= Self.dwellRadius else { return }
+                let px = Geometry.pixelRect(unit: layout.zones[zone].rect, in: screen.axVisibleFrame, gap: 0)
+                self.split = ZoneSplit(zone: zone, sideBySide: px.width > px.height * 1.15, active: 0)
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                self.update(at: self.lastPoint, spanning: false)
+            }
+        }
+        dwellWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dwellTime, execute: work)
+    }
+
+    private func endDwell() {
+        dwellWork?.cancel()
+        dwellWork = nil
+        dwell = nil
     }
 
     private func cancel() {
         overlay?.hide()
         overlay = nil
         spanAnchor = nil
+        endDwell()
+        split = nil
     }
 
     private func reset() {
@@ -124,6 +183,8 @@ final class DragSnap {
         isWindowDrag = false
         overlay = nil
         spanAnchor = nil
+        endDwell()
+        split = nil
     }
 
     /// The window under a point, from any app but Wingman.

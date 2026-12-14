@@ -36,6 +36,12 @@ final class ZoneOverlay {
         set { if view.highlight != newValue { view.highlight = newValue; view.needsDisplay = true } }
     }
 
+    /// A zone shown as two halves, with one of them lit.
+    var split: ZoneSplit? {
+        get { view.split }
+        set { if view.split != newValue { view.split = newValue; view.needsDisplay = true } }
+    }
+
     func show() {
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in
@@ -76,9 +82,28 @@ enum ZoneFlash {
 }
 
 /// Draws zones with their numbers and names, in a flipped (top-left origin) coordinate space.
+/// A zone split in two while you hover over it: side by side, or stacked. `active` is the lit half (0 or 1).
+struct ZoneSplit: Equatable {
+    var zone: Int
+    var sideBySide: Bool
+    var active: Int
+
+    /// The two halves of a unit rect.
+    func halves(of r: CGRect) -> [CGRect] {
+        sideBySide
+            ? [CGRect(x: r.minX, y: r.minY, width: r.width / 2, height: r.height),
+               CGRect(x: r.midX, y: r.minY, width: r.width / 2, height: r.height)]
+            : [CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height / 2),
+               CGRect(x: r.minX, y: r.midY, width: r.width, height: r.height / 2)]
+    }
+
+    var names: [String] { sideBySide ? ["Left half", "Right half"] : ["Top half", "Bottom half"] }
+}
+
 final class ZoneView: NSView {
     var layout: Layout?
     var highlight: Set<Int> = []
+    var split: ZoneSplit?
     var gap: CGFloat = 8
     var title: String?
 
@@ -88,6 +113,10 @@ final class ZoneView: NSView {
         guard let layout else { return }
         let accent = NSColor.controlAccentColor
         for (i, zone) in layout.zones.enumerated() {
+            if let split, split.zone == i {
+                drawSplit(split, of: zone, number: i + 1, accent: accent)
+                continue
+            }
             let r = Geometry.pixelRect(unit: zone.rect, in: bounds, gap: max(gap, 6))
             let on = highlight.contains(i)
             let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
@@ -120,6 +149,25 @@ final class ZoneView: NSView {
             NSColor.black.withAlphaComponent(0.6).setFill()
             NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
             label.draw(at: CGPoint(x: pill.minX + 16, y: pill.minY + 7))
+        }
+    }
+
+    private func drawSplit(_ split: ZoneSplit, of zone: Zone, number: Int, accent: NSColor) {
+        for (h, unit) in split.halves(of: zone.rect).enumerated() {
+            let r = Geometry.pixelRect(unit: unit, in: bounds, gap: max(gap, 6))
+            let on = h == split.active
+            let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
+            accent.withAlphaComponent(on ? 0.36 : 0.08).setFill()
+            path.fill()
+            accent.withAlphaComponent(on ? 1 : 0.55).setStroke()
+            path.lineWidth = on ? 3 : 2
+            path.stroke()
+            let label = NSAttributedString(string: "\(number)  ·  \(split.names[h])", attributes: [
+                .font: NSFont.systemFont(ofSize: min(22, max(13, r.height / 12)), weight: .semibold),
+                .foregroundColor: NSColor.white.withAlphaComponent(on ? 0.95 : 0.6),
+            ])
+            let s = label.size()
+            Self.shadowed { label.draw(at: CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)) }
         }
     }
 
