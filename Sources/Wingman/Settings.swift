@@ -1,0 +1,53 @@
+import AppKit
+
+@MainActor
+final class Settings {
+    static let shared = Settings()
+    private let defaults = UserDefaults.standard
+
+    /// Space between windows and around the screen edge, in points.
+    var gap: CGFloat {
+        get { defaults.object(forKey: "gap") == nil ? 8 : CGFloat(defaults.double(forKey: "gap")) }
+        set { defaults.set(Double(newValue), forKey: "gap") }
+    }
+
+    /// Snap a window into its new Space's layout when you move it there.
+    var snapOnArrival: Bool {
+        get { defaults.object(forKey: "snapOnArrival") == nil ? true : defaults.bool(forKey: "snapOnArrival") }
+        set { defaults.set(newValue, forKey: "snapOnArrival") }
+    }
+
+    /// Hold ⇧ while dragging a window to drop it into a zone.
+    var dragSnap: Bool {
+        get { defaults.object(forKey: "dragSnap") == nil ? true : defaults.bool(forKey: "dragSnap") }
+        set { defaults.set(newValue, forKey: "dragSnap") }
+    }
+
+    /// Draw each desktop's zones on its Mission Control thumbnail.
+    var missionControlZones: Bool {
+        get { defaults.object(forKey: "missionControlZones") == nil ? true : defaults.bool(forKey: "missionControlZones") }
+        set { defaults.set(newValue, forKey: "missionControlZones") }
+    }
+
+    /// Layout ID per Space (keyed by SpaceInfo.storageKey).
+    private var spaceLayouts: [String: String] {
+        get { defaults.dictionary(forKey: "spaceLayouts") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "spaceLayouts") }
+    }
+
+    func layout(forSpaceKey key: String, screen: NSScreen) -> Layout {
+        if let id = spaceLayouts[key], let layout = Layout.byID(id) { return layout }
+        return Layout.defaultLayout(forAspect: screen.aspect)
+    }
+
+    /// The layout of the Space currently showing on a screen.
+    func layout(for screen: NSScreen) -> Layout {
+        layout(forSpaceKey: Spaces.storageKey(for: screen), screen: screen)
+    }
+
+    func setLayout(_ layout: Layout, forSpaceKey key: String) {
+        var map = spaceLayouts
+        map[key] = layout.id
+        spaceLayouts = map
+    }
+}

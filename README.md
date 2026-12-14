@@ -1,0 +1,266 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" height="128" alt="Wingman icon">
+
+# Wingman
+
+**Window zones for ultrawide Macs: keyboard-first, Spaces-aware, and native.**
+
+A menu-bar window manager for macOS, built with AppKit, Accessibility and Core Animation.<br>
+Snap windows into zones by key, by Shift-drag or in Mission Control, and draw your own layouts.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000?logo=apple&logoColor=white)
+![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
+![Status](https://img.shields.io/badge/status-early%20development-FF9F0A)
+![Binary size](https://img.shields.io/badge/binary-~900%20KB-34C759)
+
+[Features](#-features) · [Shortcuts](#%EF%B8%8F-shortcuts) · [Layouts](#-layouts) · [Spaces](#-spaces--mission-control) · [Build](#-build-from-source) · [Roadmap](#%EF%B8%8F-roadmap)
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-drag-dark.png">
+  <img src="docs/screenshot-drag-light.png" alt="Shift-dragging a window into the Docs zone of the Coding layout on a 32:9 display" width="880">
+</picture>
+
+<sub>Hold <kbd>⇧</kbd> while dragging a window and the desktop's zones appear. Let go to snap.</sub>
+
+</div>
+
+---
+
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### ⌨️ Keyboard first
+- **Move through zones** with <kbd>⌃</kbd><kbd>⌥</kbd> + arrows, on even, uneven (¼ ½ ¼) and stacked layouts
+- **Grow and shrink** a window across zone edges
+- **Zone picker** (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>): one letter snaps, two letters span
+- Fill the screen, **center stage**, and per-window undo
+- Everything is also a `wingman://` link for scripts and Shortcuts
+
+</td>
+<td width="50%" valign="top">
+
+### 🖱️ Drag to zone
+- **Hold <kbd>⇧</kbd> while dragging** and the zones fade in
+- <kbd>⇧</kbd><kbd>⌥</kbd> spans from one zone to another
+- Ignores text selection and resizing: only real window moves count
+- Release <kbd>⇧</kbd> before you let go to cancel
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🪟 Spaces & Mission Control
+- **Every desktop has its own layout**
+- Zone grids drawn on Mission Control's desktop thumbnails, following the animation
+- **Drop a window on a zone** of any desktop, or of the current one, and it lands there
+- Windows you move to another desktop snap into a free zone when they arrive
+
+</td>
+<td width="50%" valign="top">
+
+### 🎨 Your own layouts
+- Full-screen **layout editor**: click to split, drag lines to resize, snap to ½ ⅓ ¼ ⅕ ⅙ ⅛
+- Name zones, merge them, fill gaps, undo
+- **Save your current window positions** as a layout in one click
+- Ultrawide built-ins: Focus ¼ ½ ¼, Wide Focus ⅕ ⅗ ⅕, Coding, Dashboard, Sixths, Eighths…
+
+</td>
+</tr>
+</table>
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-picker-dark.png">
+  <img src="docs/screenshot-picker-light.png" alt="The zone picker: a glass panel with the layout's zones labeled A, S, D and F" width="880">
+</picture>
+
+<sub><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd> opens the zone picker. Press a letter to snap the front window, or two to span.</sub>
+
+</div>
+
+### 🍎 Native
+- Lives in the menu bar: one small binary, no Electron, no background helpers
+- **Liquid Glass** on macOS 26 and later, vibrancy on older systems
+- Follows light/dark mode and your accent color
+- Stays clear of macOS's own <kbd>⌃</kbd>-arrow Spaces shortcuts and the Globe tiling shortcuts
+- Nothing leaves your Mac: no accounts, no network access, no analytics
+
+## ⌨️ Shortcuts
+
+<details open>
+<summary><b>Moving windows</b></summary>
+
+| Action | Shortcut |
+|---|---|
+| Move to the next zone | <kbd>⌃</kbd><kbd>⌥</kbd> <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> |
+| Grow into the next zone | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd> + arrow |
+| Shrink from that side | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd> + arrow |
+| Snap to zone 1–9 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>1</kbd> … <kbd>9</kbd> |
+| Fill the screen / restore | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>↩</kbd> |
+| Center stage (40% wide on 32:9, 50% on 21:9) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> |
+| Undo the last move of that window | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Z</kbd> |
+| Drop into a zone while dragging | hold <kbd>⇧</kbd> (<kbd>⌥</kbd> spans) |
+
+At a screen edge, a window spanning several zones collapses to the last one, and a single zone moves to the next display.
+
+</details>
+
+<details open>
+<summary><b>Layouts</b></summary>
+
+| Action | Shortcut |
+|---|---|
+| Zone picker | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd> |
+| Next layout for this desktop | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>L</kbd> |
+| Show the layout | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>/</kbd> |
+| Edit this desktop's layout | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>E</kbd> |
+
+</details>
+
+<details>
+<summary><b>Inside the zone picker</b></summary>
+
+| Key | Action |
+|:---:|---|
+| Letter | Snap to that zone · a second letter within 0.7 s spans both |
+| <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> | Move · <kbd>⇧</kbd> grows |
+| <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> | Change this desktop's layout |
+| <kbd>↩</kbd> | Fill the screen |
+| <kbd>Esc</kbd> | Close |
+
+</details>
+
+## 🎨 Layouts
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-editor-dark.png">
+  <img src="docs/screenshot-editor-light.png" alt="The layout editor splitting the Main zone at one third, with the glass toolbar at the top" width="880">
+</picture>
+
+<sub>The layout editor draws zones at their real size, over your real windows.</sub>
+
+</div>
+
+Open the editor with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>E</kbd> or from the menu: **Layout → Customize…, New Layout…** or **New Layout from Window Positions…**
+
+| In the editor | |
+|---|---|
+| Click inside a zone | Split it into columns · hold <kbd>⇧</kbd> for rows · hold <kbd>⌘</kbd> to place freely |
+| Drag a line | Resize the zones on both sides |
+| Double-click a line | Merge the two zones it separates |
+| <kbd>R</kbd> · <kbd>⌫</kbd> | Rename · delete the zone under the pointer |
+| Click an empty area | Fill it with a zone |
+| Right-click | Split evenly into 2–4 columns or 2–3 rows, rename, delete |
+| <kbd>⌘</kbd><kbd>Z</kbd> · <kbd>↩</kbd> · <kbd>Esc</kbd> | Undo · save · cancel |
+
+Splits snap to familiar fractions of the screen, to halves, thirds and quarters of the zone, and to other zones' edges.
+Layouts are saved in `~/Library/Application Support/Wingman/layouts.json`, which is easy to back up or edit by hand.
+
+## 🪟 Spaces & Mission Control
+
+Wingman doesn't move windows between Spaces itself. On current macOS that needs SIP turned off. Instead, you
+move windows the native way and Wingman lays them out:
+
+- **Each desktop keeps its own layout.** <kbd>⌃</kbd><kbd>⌥</kbd><kbd>L</kbd> or the picker's <kbd>⇥</kbd> change only the desktop you're on.
+- **In Mission Control** (<kbd>⌃</kbd><kbd>↑</kbd>), each desktop thumbnail shows its zones. Drag a window onto a
+  zone of another desktop and it's already in place when you get there. Drop it on the current desktop's thumbnail, or
+  on the big window area, to rearrange without leaving Mission Control.
+- **Snap on arrival:** a window you drag to another desktop moves into the first free zone (you can turn this off in the menu).
+
+## 🤖 Automation
+
+Every action is a link, so it works from scripts, Shortcuts, Raycast or Alfred. `-g` keeps the front app in front:
+
+```bash
+open -g wingman://move/right        # also left, up, down; grow/<dir>, shrink/<dir>
+open -g wingman://zone/2
+open -g wingman://maximize          # center, undo, picker
+open -g wingman://layout/focus      # next-layout, show-layout
+open -g wingman://edit-layout       # new-layout, capture-layout
+```
+
+## 🛠 Build from source
+
+Requires macOS 14+ and Swift 5.9+ (Xcode or the Command Line Tools).
+
+```bash
+./build.sh --install --run
+```
+
+On first launch, allow Wingman under **System Settings → Privacy & Security → Accessibility**. macOS only
+lets apps move other apps' windows with that permission.
+
+The first build creates a self-signed **Wingman Development** code-signing certificate and signs every local build
+with it. macOS ties the Accessibility permission to that certificate, so you grant it **once** and it survives every rebuild.
+
+<details>
+<summary>About the development certificate</summary>
+
+- Lives in its own keychain, `~/Library/Keychains/wingman-dev.keychain-db`, so your login keychain is untouched and builds never prompt.
+- It's only for local builds. Set `WINGMAN_SIGN_IDENTITY` to sign with a Developer ID instead (`-` forces ad-hoc).
+- `scripts/setup-dev-cert.sh --force` recreates it (you'll need to grant Accessibility again).
+
+</details>
+
+<details>
+<summary>Project layout</summary>
+
+```
+Sources/Wingman/
+├── AppDelegate.swift            menu bar, onboarding, URL scheme
+├── Engine.swift                 zone navigation: move, grow, shrink, snap, center stage
+├── Layout.swift                 zones, built-in layouts, unit ↔ pixel geometry
+├── LayoutStore.swift            your layouts, saved as JSON
+├── LayoutEditor.swift           the full-screen layout editor
+├── EditorModel.swift            split / divider / merge / capture logic behind it
+├── ZonePicker.swift             ⌃⌥Space glass picker
+├── DragSnap.swift               ⇧-drag into zones
+├── MissionControlOverlay.swift  zone grids and drops in Mission Control
+├── Arrivals.swift               snap windows that arrive on another desktop
+├── Spaces.swift                 read-only Spaces info from the window server
+├── AXWindow.swift · Mover.swift Accessibility window access, moves and undo
+├── EventTap.swift               listen-only mouse tap
+├── Shortcuts.swift · HotKey.swift  bindings and Carbon global hotkeys
+├── ZoneFlash.swift · Toast.swift · Glass.swift · Controls.swift  overlays and UI pieces
+└── DemoRenderer.swift           debug-only renderer for the README screenshots
+```
+
+The README screenshots are rendered offscreen from Wingman's real views over a made-up desktop, so they never
+contain anything from your screen. To regenerate them:
+
+```bash
+swift build && WINGMAN_RENDER_DEMO=docs .build/debug/Wingman
+```
+
+[`DESIGN.md`](DESIGN.md) has the design, the research behind it and what's been measured about Mission Control.
+
+</details>
+
+## 🗺️ Roadmap
+
+- [x] **M1:** engine, shortcuts, ultrawide layouts, per-desktop layouts, snap on arrival
+- [x] **M2:** zone picker, ⇧-drag, zones and drops in Mission Control
+- [x] **M3:** layout editor and window-position capture
+- [ ] **M4:** presets that put specific apps back in their zones, app → zone rules, profiles that switch with your displays
+- [ ] **M5:** App Intents and Shortcuts actions, a Settings window with rebindable shortcuts, signed releases and a Homebrew cask
+
+## 📄 License
+
+Wingman is released under the [MIT License](LICENSE).
+
+---
+
+<div align="center">
+<sub>Built with AppKit · Accessibility · Core Animation</sub>
+</div>

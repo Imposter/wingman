@@ -1,0 +1,311 @@
+import AppKit
+
+enum Direction: CaseIterable {
+    case left, right, up, down
+
+    var isHorizontal: Bool { self == .left || self == .right }
+    /// Right and down move towards larger coordinates.
+    var isForward: Bool { self == .right || self == .down }
+}
+
+/// Zone navigation. Every zone boundary in a layout is an "edge"; moving shifts the window's span by
+/// one edge, growing pushes one side out to the next edge, and shrinking pulls one side in. This works
+/// the same for plain columns (Fourths), uneven ones (¼ ½ ¼) and stacked ones (Coding).
+@MainActor
+enum Engine {
+    struct Target {
+        let window: AXWindow
+        let id: CGWindowID?
+        let frame: CGRect
+        let screen: NSScreen
+        let layout: Layout
+    }
+
+    /// The zones Wingman last put each window in, and where it actually landed.
+    private struct Snapped {
+        let layoutID: String
+        let zones: Set<Int>
+        let displayID: CGDirectDisplayID
+        let frame: CGRect
+    }
+    private static var snapped: [CGWindowID: Snapped] = [:]
+    /// Windows Wingman moved in the last moment, so the arrival watcher doesn't react to its own moves.
+    private(set) static var recentlyMoved: [CGWindowID: Date] = [:]
+    private static let eps: CGFloat = 0.001
+
+    // MARK: Actions
+
+    static func move(_ dir: Direction) {
+        guard let t = focusedTarget() else { return }
+        guard let current = currentZones(t) else { return snapToNearestZone(t) }
+        let span = t.layout.unitRect(current)
+        let edges = edges(of: t.layout, across: span, horizontal: dir.isHorizontal)
+        let (lo, hi) = bounds(span, dir.isHorizontal)
+        let new: (CGFloat, CGFloat)
+
+        if dir.isForward {
+            if let nl = edges.first(where: { $0 > lo + eps }), let nh = edges.first(where: { $0 > hi + eps }) {
+                new = (nl, nh)
+            } else if let last = edges.last(where: { $0 < hi - eps }), last > lo + eps {
+                new = (last, hi) // at the edge with a span of several cells: collapse to the last one
+            } else {
+                return moveToNeighbourScreen(t, dir, span: span)
+            }
+        } else {
+            if let nl = edges.last(where: { $0 < lo - eps }), let nh = edges.last(where: { $0 < hi - eps }) {
+                new = (nl, nh)
+            } else if let first = edges.first(where: { $0 > lo + eps }), first < hi - eps {
+                new = (lo, first)
+            } else {
+                return moveToNeighbourScreen(t, dir, span: span)
+            }
+        }
+        snap(t, unit: replacing(span, dir.isHorizontal, new))
+    }
+
+    static func grow(_ dir: Direction) {
+        guard let t = focusedTarget() else { return }
+        guard let current = currentZones(t) else { return snapToNearestZone(t) }
+        let span = t.layout.unitRect(current)
+        let edges = edges(of: t.layout, across: span, horizontal: dir.isHorizontal)
+        let (lo, hi) = bounds(span, dir.isHorizontal)
+        if dir.isForward, let nh = edges.first(where: { $0 > hi + eps }) {
+            snap(t, unit: replacing(span, dir.isHorizontal, (lo, nh)))
+        } else if !dir.isForward, let nl = edges.last(where: { $0 < lo - eps }) {
+            snap(t, unit: replacing(span, dir.isHorizontal, (nl, hi)))
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Pulls in the side facing `dir`.
+    static func shrink(_ dir: Direction) {
+        guard let t = focusedTarget() else { return }
+        guard let current = currentZones(t) else { return snapToNearestZone(t) }
+        let span = t.layout.unitRect(current)
+        let edges = edges(of: t.layout, across: span, horizontal: dir.isHorizontal)
+        let (lo, hi) = bounds(span, dir.isHorizontal)
+        if dir.isForward, let ph = edges.last(where: { $0 < hi - eps }), ph > lo + eps {
+            snap(t, unit: replacing(span, dir.isHorizontal, (lo, ph)))
+        } else if !dir.isForward, let pl = edges.first(where: { $0 > lo + eps }), pl < hi - eps {
+            snap(t, unit: replacing(span, dir.isHorizontal, (pl, hi)))
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Zone number `n` (1-based) of the current layout.
+    static func snapToZone(_ n: Int) {
+        guard let t = focusedTarget() else { return }
+        guard t.layout.zones.indices.contains(n - 1) else { return NSSound.beep() }
+        snap(t, zones: [n - 1])
+    }
+
+    /// Fills the screen (inside the gaps); pressing again puts the window back.
+    static func toggleMaximize() {
+        guard let t = focusedTarget() else { return }
+        let target = Geometry.pixelRect(unit: CGRect(x: 0, y: 0, width: 1, height: 1), in: t.screen.axVisibleFrame,
+                                        gap: Settings.shared.gap)
+        if t.frame.approximatelyEquals(target, tolerance: 4), let id = t.id, History.peek(for: id) != nil {
+            return undo()
+        }
+        snap(t, zones: Set(t.layout.zones.indices), exact: target)
+    }
+
+    /// A centred, comfortably narrow window: one wide window is hard to read on an ultrawide.
+    static func centerStage() {
+        guard let t = focusedTarget() else { return }
+        let width: CGFloat = t.screen.aspect >= 3.2 ? 0.4 : (t.screen.aspect >= 2.2 ? 0.5 : 0.6)
+        let unit = CGRect(x: (1 - width) / 2, y: 0, width: width, height: 1)
+        let target = Geometry.pixelRect(unit: unit, in: t.screen.axVisibleFrame, gap: Settings.shared.gap)
+        apply(t, target, zones: nil)
+    }
+
+    static func undo() {
+        guard let t = focusedTarget(), let id = t.id else { return }
+        guard let previous = History.pop(for: id) else { return NSSound.beep() }
+        recentlyMoved[id] = Date()
+        Mover.move(t.window, to: previous)
+        snapped[id] = nil
+    }
+
+    /// Switches the layout of the Space showing on the focused window's screen (or the screen under the mouse).
+    static func cycleLayout() {
+        let screen = AXWindow.focused()?.frame.flatMap { NSScreen.best(for: $0) } ?? NSScreen.underMouse
+        guard let screen else { return }
+        let current = Settings.shared.layout(for: screen)
+        let all = Layout.all
+        let next = all[((all.firstIndex(of: current) ?? -1) + 1) % all.count]
+        setLayout(next, on: screen)
+    }
+
+    static func setLayout(_ layout: Layout, on screen: NSScreen) {
+        Settings.shared.setLayout(layout, forSpaceKey: Spaces.storageKey(for: screen))
+        ZoneFlash.show(layout, on: screen)
+    }
+
+    static func showLayout() {
+        let screen = AXWindow.focused()?.frame.flatMap { NSScreen.best(for: $0) } ?? NSScreen.underMouse
+        guard let screen else { return }
+        var highlight: Set<Int> = []
+        if let t = focusedTarget(beepIfMissing: false), let zones = currentZones(t) { highlight = zones }
+        ZoneFlash.show(Settings.shared.layout(for: screen), on: screen, highlight: highlight)
+    }
+
+    /// Snaps any window (used for windows arriving on a Space).
+    @discardableResult
+    static func snap(window: AXWindow, id: CGWindowID, zones: Set<Int>, layout: Layout, screen: NSScreen) -> CGRect? {
+        guard let frame = window.frame else { return nil }
+        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
+        return snap(t, zones: zones)
+    }
+
+    /// Snaps the focused window into some zones of a layout (used by the zone picker).
+    static func snapFocused(zones: Set<Int>, layout: Layout) {
+        guard let t = focusedTarget(), !zones.isEmpty else { return }
+        snap(Target(window: t.window, id: t.id, frame: t.frame, screen: t.screen, layout: layout), zones: zones)
+    }
+
+    // MARK: Internals
+
+    static func focusedTarget(beepIfMissing: Bool = true) -> Target? {
+        guard Accessibility.isTrusted else {
+            if beepIfMissing { Accessibility.requestTrust() }
+            return nil
+        }
+        guard let w = AXWindow.focused(), w.isManageable, let f = w.frame, let screen = NSScreen.best(for: f) else {
+            if beepIfMissing { NSSound.beep() }
+            return nil
+        }
+        return Target(window: w, id: w.windowID, frame: f, screen: screen, layout: Settings.shared.layout(for: screen))
+    }
+
+    /// The zones a window is in: remembered from Wingman's last move, or worked out from its frame.
+    static func currentZones(_ t: Target) -> Set<Int>? {
+        if let id = t.id, let s = snapped[id], s.layoutID == t.layout.id, s.displayID == t.screen.displayID,
+           s.frame.approximatelyEquals(t.frame, tolerance: 4) {
+            return s.zones
+        }
+        return inferZones(frame: t.frame, layout: t.layout, screen: t.screen)
+    }
+
+    /// Zones a frame covers, if the frame matches their union closely.
+    static func inferZones(frame: CGRect, layout: Layout, screen: NSScreen) -> Set<Int>? {
+        let gap = Settings.shared.gap
+        let visible = screen.axVisibleFrame
+        let covered = Set(layout.zones.indices.filter { i in
+            let px = Geometry.pixelRect(unit: layout.zones[i].rect, in: visible, gap: gap)
+            return px.intersection(frame).area >= 0.6 * px.area
+        })
+        guard !covered.isEmpty else { return nil }
+        let union = Geometry.pixelRect(unit: layout.unitRect(covered), in: visible, gap: gap)
+        return union.iou(frame) >= 0.85 ? covered : nil
+    }
+
+    private static func snapToNearestZone(_ t: Target) {
+        let u = Geometry.unitRect(of: t.frame, in: t.screen.axVisibleFrame)
+        let c = u.center
+        let zones = t.layout.zones
+        let index = zones.indices.first { zones[$0].rect.contains(c) }
+            ?? zones.indices.min { zones[$0].rect.center.distance(to: c) < zones[$1].rect.center.distance(to: c) }
+        guard let index else { return NSSound.beep() }
+        snap(t, zones: [index])
+    }
+
+    private static func moveToNeighbourScreen(_ t: Target, _ dir: Direction, span: CGRect) {
+        let here = t.screen.axFrame
+        let candidates = NSScreen.screens.filter { s in
+            guard s !== t.screen else { return false }
+            let f = s.axFrame
+            switch dir {
+            case .right: return f.minX >= here.maxX - 1
+            case .left: return f.maxX <= here.minX + 1
+            case .down: return f.minY >= here.maxY - 1
+            case .up: return f.maxY <= here.minY + 1
+            }
+        }
+        guard let screen = candidates.min(by: { $0.axFrame.center.distance(to: here.center) < $1.axFrame.center.distance(to: here.center) }) else {
+            return NSSound.beep()
+        }
+        let layout = Settings.shared.layout(for: screen)
+        // Enter from the near side: the first column (or row) of the other screen's layout.
+        let edges = edges(of: layout, across: span, horizontal: dir.isHorizontal)
+        let band: (CGFloat, CGFloat)
+        if dir.isForward {
+            band = (0, edges.first(where: { $0 > eps }) ?? 1)
+        } else {
+            band = (edges.last(where: { $0 < 1 - eps }) ?? 0, 1)
+        }
+        let unit = replacing(span, dir.isHorizontal, band)
+        let zones = zones(inside: unit, of: layout)
+        guard !zones.isEmpty else { return NSSound.beep() }
+        let moved = Target(window: t.window, id: t.id, frame: t.frame, screen: screen, layout: layout)
+        snap(moved, zones: zones)
+    }
+
+    private static func snap(_ t: Target, unit: CGRect) {
+        let zones = zones(inside: unit, of: t.layout)
+        guard !zones.isEmpty else { return NSSound.beep() }
+        snap(t, zones: zones)
+    }
+
+    @discardableResult
+    private static func snap(_ t: Target, zones: Set<Int>, exact: CGRect? = nil) -> CGRect {
+        let target = exact ?? Geometry.pixelRect(unit: t.layout.unitRect(zones), in: t.screen.axVisibleFrame,
+                                                 gap: Settings.shared.gap)
+        return apply(t, target, zones: zones)
+    }
+
+    @discardableResult
+    private static func apply(_ t: Target, _ target: CGRect, zones: Set<Int>?) -> CGRect {
+        if let id = t.id {
+            History.push(t.frame, for: id)
+            recentlyMoved[id] = Date()
+        }
+        let actual = Mover.move(t.window, to: target)
+        if let id = t.id {
+            snapped[id] = zones.map { Snapped(layoutID: t.layout.id, zones: $0, displayID: t.screen.displayID, frame: actual) }
+        }
+        return actual
+    }
+
+    /// The zones that mostly lie inside a unit rect.
+    static func zones(inside unit: CGRect, of layout: Layout) -> Set<Int> {
+        let zones = layout.zones
+        let inside = Set(zones.indices.filter { zones[$0].rect.intersection(unit).area >= 0.5 * zones[$0].rect.area })
+        if !inside.isEmpty { return inside }
+        let best = zones.indices.max { zones[$0].rect.intersection(unit).area < zones[$1].rect.intersection(unit).area }
+        return best.map { zones[$0].rect.intersection(unit).area > 0 ? [$0] : [] } ?? []
+    }
+
+    /// Zone boundaries along one axis, counting only zones that overlap the span on the other axis.
+    private static func edges(of layout: Layout, across span: CGRect, horizontal: Bool) -> [CGFloat] {
+        var values: [CGFloat] = [0, 1]
+        for z in layout.zones {
+            let r = z.rect
+            let overlaps = horizontal
+                ? r.minY < span.maxY - eps && r.maxY > span.minY + eps
+                : r.minX < span.maxX - eps && r.maxX > span.minX + eps
+            guard overlaps else { continue }
+            values += horizontal ? [r.minX, r.maxX] : [r.minY, r.maxY]
+        }
+        var merged: [CGFloat] = []
+        for v in values.sorted() where merged.last.map({ v - $0 > eps }) ?? true { merged.append(v) }
+        return merged
+    }
+
+    private static func bounds(_ r: CGRect, _ horizontal: Bool) -> (CGFloat, CGFloat) {
+        horizontal ? (r.minX, r.maxX) : (r.minY, r.maxY)
+    }
+
+    private static func replacing(_ r: CGRect, _ horizontal: Bool, _ range: (CGFloat, CGFloat)) -> CGRect {
+        horizontal
+            ? CGRect(x: range.0, y: r.minY, width: range.1 - range.0, height: r.height)
+            : CGRect(x: r.minX, y: range.0, width: r.width, height: range.1 - range.0)
+    }
+
+    static func forgetRecentMoves(olderThan seconds: TimeInterval) {
+        let cutoff = Date().addingTimeInterval(-seconds)
+        recentlyMoved = recentlyMoved.filter { $0.value > cutoff }
+    }
+}
