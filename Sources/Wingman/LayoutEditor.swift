@@ -154,7 +154,7 @@ final class LayoutEditor: NSObject {
 
     private func makeToolbar(name: String, view: EditorView) -> NSView {
         let content = makeToolbarContent(name: name, view: view)
-        return makeGlassContainer(content: content, cornerRadius: content.frame.height / 2)
+        return Style.container(content, cornerRadius: Style.theme.barRadius(height: content.frame.height))
     }
 
     /// The toolbar's controls, without the glass (also used for the README screenshots).
@@ -231,7 +231,7 @@ final class LayoutEditor: NSObject {
 // MARK: - Editor view
 
 @MainActor
-final class EditorView: GlassDrawingView, NSTextFieldDelegate {
+final class EditorView: PaneView, NSTextFieldDelegate {
     weak var editor: LayoutEditor?
     weak var toolbar: NSView?
     /// The screen's visible frame, in this view's (flipped) coordinates.
@@ -576,7 +576,7 @@ final class EditorView: GlassDrawingView, NSTextFieldDelegate {
     private func pills(_ p: Pointer) -> [(CGRect, NSAttributedString)] {
         var result: [(CGRect, NSAttributedString)] = []
         let hint = pillText(Self.hintText, size: 13)
-        result.append((Glass.chipRect(for: hint, center: CGPoint(x: area.midX, y: area.maxY - 36), height: 36), hint))
+        result.append((Style.chipRect(for: hint, center: CGPoint(x: area.midX, y: area.maxY - 36), height: 36), hint))
         var follow: String?
         if let preview = p.preview {
             let zone = model.zones[preview.zone].rect
@@ -607,20 +607,20 @@ final class EditorView: GlassDrawingView, NSTextFieldDelegate {
         }
     }
 
-    override var glassTiles: [GlassTile] {
+    override var panes: [Pane] {
         let p = pointer
         var tiles = model.zones.enumerated().map { i, zone in
-            GlassTile(rect: rect(zone.rect), tint: i == p.hovered ? Glass.softTint : nil)
+            Pane(rect(zone.rect), .zone, i == p.hovered ? .chosen : .normal)
         }
-        tiles += plates(p).map { GlassTile(rect: $0.0, radius: 22, regular: true) }
-        tiles += pills(p).map { GlassTile(rect: $0.0, radius: $0.0.height / 2, regular: true) }
+        tiles += plates(p).map { Pane($0.0, .plate) }
+        tiles += pills(p).map { Pane($0.0, .chip) }
         return tiles
     }
 
-    override var dimming: CGFloat { 0.25 }
+    override var dimsBackground: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        drawGlassIfOffscreen()
+        drawPanesIfOffscreen()
         let p = pointer
 
         for (box, lines) in plates(p) {
@@ -663,10 +663,10 @@ final class EditorView: GlassDrawingView, NSTextFieldDelegate {
             }
             path.lineWidth = 6
             path.lineCapStyle = .round
-            Self.glowing { Glass.accent.setStroke(); path.stroke() }
+            Self.glowing { Style.accent.setStroke(); path.stroke() }
         }
 
-        for (box, text) in pills(p) { Glass.drawChipText(text, in: box) }
+        for (box, text) in pills(p) { Style.drawChipText(text, in: box) }
     }
 
     /// Lines over glass get a soft shadow, so they read over light and dark windows alike.
@@ -683,11 +683,11 @@ final class EditorView: GlassDrawingView, NSTextFieldDelegate {
     private func labelLines(_ zone: Zone, number: Int, in r: CGRect, hovered: Bool) -> [NSAttributedString] {
         let scale = max(0.6, min(1, r.width / 300, r.height / 240))
         let number = NSAttributedString(string: "\(number)", attributes: [
-            .font: Glass.font(40 * scale, .bold, rounded: true),
-            .foregroundColor: hovered ? Glass.accent : NSColor.labelColor,
+            .font: Style.font(40 * scale, .bold, rounded: true),
+            .foregroundColor: hovered ? Style.accent : NSColor.labelColor,
         ])
         let name = NSAttributedString(string: zone.name.isEmpty ? (hovered ? "Press R to name" : "") : zone.name, attributes: [
-            .font: Glass.font(16 * scale, .semibold),
+            .font: Style.font(16 * scale, .semibold),
             .foregroundColor: zone.name.isEmpty ? NSColor.tertiaryLabelColor : NSColor.labelColor,
         ])
         let w = zone.rect.width, h = zone.rect.height
@@ -702,7 +702,7 @@ final class EditorView: GlassDrawingView, NSTextFieldDelegate {
 
     private func pillText(_ text: String, size: CGFloat) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
-            .font: Glass.font(size, .medium), .foregroundColor: NSColor.labelColor,
+            .font: Style.font(size, .medium), .foregroundColor: NSColor.labelColor,
         ])
     }
 }

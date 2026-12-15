@@ -39,7 +39,7 @@ final class ZonePicker {
         }
         mapView = map
         titleLabel = title
-        let container = makeGlassContainer(content: stack, cornerRadius: ZonePicker.radius, behindWindow: true)
+        let container = Style.container(stack, cornerRadius: Style.theme.panelRadius, behindWindow: true)
 
         let size = container.frame.size
         let frame = CGRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.midY - size.height / 2).rounded(),
@@ -73,8 +73,7 @@ final class ZonePicker {
         }
     }
 
-    /// The panel's corner radius; the zones inside follow it, inset by the padding.
-    static let radius: CGFloat = 30
+    /// Space around the zone map; the zones' corners follow the panel's, less this.
     static let padding: CGFloat = 12
 
     /// The picker's content: title, zone map and hint (also used for the README screenshots).
@@ -87,9 +86,9 @@ final class ZonePicker {
         map.highlight = highlight
 
         let titleField = NSTextField(labelWithString: title)
-        titleField.font = Glass.font(14, .semibold)
+        titleField.font = Style.font(14, .semibold)
         let hint = NSTextField(labelWithString: "Letter snaps · two letters span · ← → ↑ ↓ move · ⇧ grows · ⇥ layout · 1–9 preset · ↩ fill · esc")
-        hint.font = Glass.font(11, .medium)
+        hint.font = Style.font(11, .medium)
         hint.textColor = .secondaryLabelColor
 
         map.translatesAutoresizingMaskIntoConstraints = false
@@ -236,15 +235,15 @@ final class MiniMapView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let layout else { return }
-        let dark = Glass.isDark(self)
+        let dark = Style.isDark(self)
         // Concentric with the panel: its radius less the padding around the map.
-        let radius = ZonePicker.radius - ZonePicker.padding
+        let radius = max(5, Style.theme.panelRadius - ZonePicker.padding)
         for (i, zone) in layout.zones.enumerated() {
             let r = rect(for: zone)
             let on = highlight.contains(i)
             let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
             if on {
-                let accent = Glass.accent
+                let accent = Style.accent
                 NSGradient(starting: accent.blended(withFraction: 0.18, of: .white) ?? accent, ending: accent)?.draw(in: path, angle: -90)
                 NSColor.white.withAlphaComponent(0.35).setStroke()
             } else {
@@ -272,7 +271,7 @@ final class MiniMapView: NSView {
             capPath.fill()
             NSGraphicsContext.restoreGraphicsState()
             let letter = NSAttributedString(string: ZonePicker.letters[i], attributes: [
-                .font: Glass.font(16, .bold, rounded: true),
+                .font: Style.font(16, .bold, rounded: true),
                 .foregroundColor: on ? NSColor.white : NSColor.labelColor,
             ])
             let ls = letter.size()

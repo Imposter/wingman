@@ -484,21 +484,18 @@ private final class OverlayHost {
             screenZoneLayers.forEach { $0.removeFromSuperlayer() }
             screenZoneLayers = rects.map { _ in
                 let l = CALayer()
-                l.cornerRadius = Glass.zoneRadius
+                l.cornerRadius = Style.theme.zoneRadius
                 l.cornerCurve = .continuous
                 content.insertSublayer(l, at: 0)
                 return l
             }
         }
-        let accent = Glass.accent
+        let theme = Style.theme
         for (i, r) in rects.enumerated() {
             let l = screenZoneLayers[i]
             l.frame = r.offsetBy(dx: -origin.x, dy: -origin.y)
-            let on = hovered == i
-            // Frosted panes with a bright rim; the one under the pointer takes the accent colour.
-            l.backgroundColor = (on ? accent.withAlphaComponent(0.4) : NSColor.white.withAlphaComponent(0.1)).cgColor
-            l.borderColor = NSColor.white.withAlphaComponent(on ? 0.85 : 0.4).cgColor
-            l.borderWidth = on ? 2 : 1
+            l.cornerRadius = theme.zoneRadius
+            theme.flatZone(hovered == i ? .lit : .normal, small: false).apply(to: l)
         }
     }
 
@@ -593,16 +590,14 @@ private final class ThumbLayers {
             layoutID = key
             text.string = Self.label(t)
         }
-        let accent = Glass.accent
+        let accent = Style.accent
+        let theme = Style.theme
         let thumbHovered = hoveredZone != nil
         for (i, r) in rects.enumerated() {
             let l = zones[i]
             l.frame = r.offsetBy(dx: -origin.x, dy: -origin.y)
-            let on = hoveredZone == i
-            l.backgroundColor = (on ? accent.withAlphaComponent(0.6)
-                : NSColor.white.withAlphaComponent(thumbHovered ? 0.22 : 0.12)).cgColor
-            l.borderColor = NSColor.white.withAlphaComponent(on ? 0.95 : 0.45).cgColor
-            l.borderWidth = on ? 2 : 1
+            let state: Pane.State = hoveredZone == i ? .lit : (thumbHovered ? .chosen : .normal)
+            theme.flatZone(state, small: true).apply(to: l)
         }
 
         // Layout name under the thumbnail.

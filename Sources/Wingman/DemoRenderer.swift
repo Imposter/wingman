@@ -21,7 +21,7 @@ enum DemoRenderer {
 
     static func runIfRequested() -> Bool {
         guard let path = ProcessInfo.processInfo.environment["WINGMAN_RENDER_DEMO"] else { return false }
-        Glass.drawn = true
+        Style.offscreen = true
         let dir = URL(fileURLWithPath: path, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for scene in Scene.allCases {
@@ -98,7 +98,7 @@ enum DemoRenderer {
         defer { host.orderOut(nil) }
         let r = CGRect(x: (visible.midX - stack.frame.width / 2).rounded(), y: (visible.midY - stack.frame.height / 2).rounded(),
                        width: stack.frame.width, height: stack.frame.height)
-        drawGlass(in: r, radius: ZonePicker.radius, ctx: ctx, dark: dark)
+        drawGlass(in: r, radius: Style.theme.panelRadius, ctx: ctx, dark: dark)
         if let image = snapshot(stack, appearance: appearance) { drawImage(image, in: r, ctx: ctx) }
     }
 
@@ -127,7 +127,7 @@ enum DemoRenderer {
         view.demoSetMouse(mouse)
         draw(view)
 
-        drawGlass(in: bar, radius: bar.height / 2, ctx: ctx, dark: dark)
+        drawGlass(in: bar, radius: Style.theme.barRadius(height: bar.height), ctx: ctx, dark: dark)
         if let image = snapshot(toolbar, appearance: appearance) { drawImage(image, in: bar, ctx: ctx) }
         drawPointer(at: mouse, crosshair: true)
     }
@@ -376,7 +376,7 @@ enum DemoRenderer {
     }
 
     private static func drawGlass(in r: CGRect, radius: CGFloat, ctx: CGContext, dark: Bool) {
-        Glass.drawTile(GlassTile(rect: r, radius: radius, regular: true), dark: dark)
+        Style.theme.draw(Pane(r, .bar, radius: radius), dark: dark)
     }
 }
 

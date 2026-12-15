@@ -52,6 +52,60 @@ final class Settings {
         set { defaults.set(newValue.rawValue, forKey: "dragActivation") }
     }
 
+    // MARK: Appearance
+
+    /// Which design Wingman draws in. Automatic picks Liquid Glass on macOS 26 and later, Classic before.
+    enum InterfaceStyle: String, CaseIterable {
+        case automatic, liquidGlass = "glass", classic
+        var title: String {
+            switch self {
+            case .automatic: "Automatic"
+            case .liquidGlass: "Liquid Glass"
+            case .classic: "Classic"
+            }
+        }
+    }
+
+    var interfaceStyle: InterfaceStyle {
+        get { defaults.string(forKey: "interfaceStyle").flatMap(InterfaceStyle.init) ?? .automatic }
+        set { defaults.set(newValue.rawValue, forKey: "interfaceStyle") }
+    }
+
+    /// Liquid Glass zones: clear (windows behind show through and bend at the edges), or frosted like the
+    /// system's standard glass, which follows the Clear / Tinted choice in System Settings.
+    enum ZoneGlass: String, CaseIterable {
+        case clear, frosted
+        var title: String { self == .clear ? "Clear" : "Frosted (follows System Settings)" }
+    }
+
+    var zoneGlass: ZoneGlass {
+        get { defaults.string(forKey: "zoneGlass").flatMap(ZoneGlass.init) ?? .clear }
+        set { defaults.set(newValue.rawValue, forKey: "zoneGlass") }
+    }
+
+    /// The colour of lit zones and selections: the system accent colour, or one of your own.
+    enum Highlight: String, CaseIterable {
+        case accent, custom
+        var title: String { self == .accent ? "Accent colour" : "Custom" }
+    }
+
+    var highlight: Highlight {
+        get { defaults.string(forKey: "highlight").flatMap(Highlight.init) ?? .accent }
+        set { defaults.set(newValue.rawValue, forKey: "highlight") }
+    }
+
+    /// The custom highlight colour, as sRGB "#rrggbb".
+    var customHighlight: NSColor {
+        get { defaults.string(forKey: "customHighlight").flatMap(NSColor.init(hex:)) ?? .systemTeal }
+        set { defaults.set(newValue.hex, forKey: "customHighlight") }
+    }
+
+    /// How much the fill board and layout editor darken the screen behind them, 0 to 0.6.
+    var dimming: Double {
+        get { defaults.object(forKey: "dimming") == nil ? 0 : min(max(defaults.double(forKey: "dimming"), 0), 0.6) }
+        set { defaults.set(newValue, forKey: "dimming") }
+    }
+
     var dragSnap: Bool {
         get { defaults.object(forKey: "dragSnap") == nil ? true : defaults.bool(forKey: "dragSnap") }
         set { defaults.set(newValue, forKey: "dragSnap") }
@@ -141,5 +195,21 @@ enum MacTiling {
     static func openSettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!
         NSWorkspace.shared.open(url)
+    }
+}
+
+extension NSColor {
+    /// A colour from sRGB "#rrggbb".
+    convenience init?(hex: String) {
+        let h = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255,
+                  blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
+
+    var hex: String {
+        let c = usingColorSpace(.sRGB) ?? self
+        return String(format: "#%02x%02x%02x", Int((c.redComponent * 255).rounded()),
+                      Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
     }
 }

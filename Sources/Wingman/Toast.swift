@@ -55,9 +55,9 @@ enum Toast {
         stack.edgeInsets = NSEdgeInsets(top: 10, left: image == nil ? 20 : 10, bottom: 10, right: 20)
         stack.frame = CGRect(origin: .zero, size: stack.fittingSize)
 
-        // A capsule, or for a picture, corners concentric with the picture's (its radius plus the inset).
-        let radius = image == nil ? stack.frame.height / 2 : 20
-        let container = makeGlassContainer(content: stack, cornerRadius: radius, behindWindow: true)
+        // A bar, or for a picture, corners concentric with the picture's (its radius plus the inset).
+        let radius = image == nil ? Style.theme.barRadius(height: stack.frame.height) : 20
+        let container = Style.container(stack, cornerRadius: radius, behindWindow: true)
         let size = container.frame.size
         let click = ClickView(frame: CGRect(origin: .zero, size: size))
         click.onClick = { onClick?(); dismiss() }

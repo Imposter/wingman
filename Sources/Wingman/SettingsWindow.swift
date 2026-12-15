@@ -17,6 +17,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             controller.tabStyle = .toolbar
             let pages: [(String, String, AnyView)] = [
                 ("General", "gearshape", AnyView(GeneralTab(m: model.general))),
+                ("Appearance", "paintpalette", AnyView(AppearanceTab(m: model.appearance))),
                 ("Shortcuts", "keyboard", AnyView(ShortcutsTab(model: model))),
                 ("Layouts", "rectangle.split.3x1", AnyView(LayoutsTab(model: model))),
                 ("Presets", "square.stack.3d.up", AnyView(PresetsTab(model: model))),
@@ -58,7 +59,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 }
 
-enum SettingsTab: CaseIterable { case general, shortcuts, layouts, presets, rules }
+enum SettingsTab: CaseIterable { case general, appearance, shortcuts, layouts, presets, rules }
 
 /// Copies of the stores' contents for SwiftUI, refreshed after every change.
 @MainActor
@@ -70,6 +71,7 @@ final class SettingsModel: ObservableObject {
     @Published var recording: Action?
     @Published var message: String?
     let general = GeneralModel()
+    let appearance = AppearanceModel()
     private var monitor: Any?
 
     func reload() {
@@ -462,7 +464,7 @@ extension SettingsWindow {
         guard let path = ProcessInfo.processInfo.environment["WINGMAN_RENDER_SETTINGS"] else { return }
         let dir = URL(fileURLWithPath: path, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tabs: [(SettingsTab, String)] = [(.general, "general"), (.shortcuts, "shortcuts"), (.layouts, "layouts"),
+        let tabs: [(SettingsTab, String)] = [(.general, "general"), (.appearance, "appearance"), (.shortcuts, "shortcuts"), (.layouts, "layouts"),
                                              (.presets, "presets"), (.rules, "rules")]
         func shoot(_ i: Int) {
             guard i < tabs.count else { exit(0) }

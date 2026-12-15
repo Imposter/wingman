@@ -197,7 +197,7 @@ struct FillState {
 
 // MARK: - Board
 
-final class FillBoardView: GlassDrawingView {
+final class FillBoardView: PaneView {
     weak var assist: FillAssist?
     var layout: Layout!
     var area: CGRect = .zero
@@ -266,7 +266,7 @@ final class FillBoardView: GlassDrawingView {
         self.hint = hint
         saveButton = save
         barStack = stack
-        let glass = makeGlassContainer(content: stack, cornerRadius: stack.frame.height / 2)
+        let glass = Style.container(stack, cornerRadius: Style.theme.barRadius(height: stack.frame.height))
         addSubview(glass)
         bar = glass
         updateBar()
@@ -342,18 +342,17 @@ final class FillBoardView: GlassDrawingView {
 
     /// Zone panes: empty ones, then those holding a window. The chosen empty zone is tinted, and the
     /// zone under a dragged card lights up.
-    override var glassTiles: [GlassTile] {
+    override var panes: [Pane] {
         guard layout != nil else { return [] }
         let target = self.target
-        var tiles: [GlassTile] = []
+        var tiles: [Pane] = []
         for z in state.emptyZones {
-            let tint = target == [z] ? Glass.litTint : (z == active ? Glass.softTint : nil)
-            tiles.append(GlassTile(rect: zoneRect([z]), tint: tint))
+            tiles.append(Pane(zoneRect([z]), .zone, target == [z] ? .lit : (z == active ? .chosen : .normal)))
         }
         for (_, zones) in state.placed {
-            tiles.append(GlassTile(rect: zoneRect(zones), tint: target == zones ? Glass.litTint : nil))
+            tiles.append(Pane(zoneRect(zones), .zone, target == zones ? .lit : .normal))
         }
-        for (rect, _) in headers { tiles.append(GlassTile(rect: rect, radius: rect.height / 2, regular: true)) }
+        for (rect, _) in headers { tiles.append(Pane(rect, .chip)) }
         return tiles
     }
 
@@ -363,23 +362,22 @@ final class FillBoardView: GlassDrawingView {
             let r = zoneRect([z])
             let name = layout.zones[z].name.isEmpty ? "Zone \(z + 1)" : layout.zones[z].name
             let sub = z == active ? (state.candidates.isEmpty ? "Empty" : "Choose a window") : "Click to fill next"
-            let text = Glass.chipText(number: "\(z + 1)", name, size: 14, lit: z == active)
+            let text = Style.chipText(number: "\(z + 1)", name, size: 14, lit: z == active)
             let full = NSMutableAttributedString(attributedString: text)
             full.append(NSAttributedString(string: "   " + sub, attributes: [
-                .font: Glass.font(12, .medium), .foregroundColor: NSColor.secondaryLabelColor]))
-            let chip = Glass.chipRect(for: full, center: CGPoint(x: r.midX, y: r.minY + 34), height: 36, within: r)
+                .font: Style.font(12, .medium), .foregroundColor: NSColor.secondaryLabelColor]))
+            let chip = Style.chipRect(for: full, center: CGPoint(x: r.midX, y: r.minY + 34), height: 36, within: r)
             return (chip, full)
         }
     }
 
-    /// A light dim, so the glass and cards stand out from the windows behind.
-    override var dimming: CGFloat { 0.22 }
+    override var dimsBackground: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        drawGlassIfOffscreen()
+        drawPanesIfOffscreen()
         cards = []
 
-        for (rect, text) in headers { Glass.drawChipText(text, in: rect) }
+        for (rect, text) in headers { Style.drawChipText(text, in: rect) }
 
         if let z = active, state.emptyZones.contains(z) {
             let visible = state.candidates.filter { $0.id != drag?.item.id }
@@ -414,8 +412,8 @@ final class FillBoardView: GlassDrawingView {
 
     /// A frosted card: the window's picture (or its shape and app icon), its title and app.
     private func drawCard(_ item: FillItem, in r: CGRect, highlight: Bool, badge: String? = nil, lifted: Bool = false) {
-        let dark = Glass.isDark(self)
-        let radius = Glass.cardRadius
+        let dark = Style.isDark(self)
+        let radius = Style.theme.cardRadius
         let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -427,7 +425,7 @@ final class FillBoardView: GlassDrawingView {
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
         if highlight {
-            Glass.accent.setStroke()
+            Style.accent.setStroke()
             let ring = NSBezierPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), xRadius: radius - 1.5, yRadius: radius - 1.5)
             ring.lineWidth = 3
             ring.stroke()
@@ -466,19 +464,19 @@ final class FillBoardView: GlassDrawingView {
         style.alignment = .center
         let titleRect = CGRect(x: r.minX + 10, y: r.maxY - titleH - 4, width: r.width - 20, height: 18)
         NSAttributedString(string: item.title, attributes: [
-            .font: Glass.font(12.5, .semibold), .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+            .font: Style.font(12.5, .semibold), .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
         ]).draw(in: titleRect)
         if titleH > 22 {
             NSAttributedString(string: item.appName, attributes: [
-                .font: Glass.font(11, .medium), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+                .font: Style.font(11, .medium), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
             ]).draw(in: titleRect.offsetBy(dx: 0, dy: 17))
         }
         if let badge {
             let b = NSAttributedString(string: badge, attributes: [
-                .font: Glass.font(12, .bold, rounded: true), .foregroundColor: NSColor.white])
+                .font: Style.font(12, .bold, rounded: true), .foregroundColor: NSColor.white])
             let s = b.size()
             let br = CGRect(x: r.minX + 10, y: r.minY + 10, width: max(22, s.width + 14), height: 22)
-            Glass.accent.setFill()
+            Style.accent.setFill()
             NSBezierPath(roundedRect: br, xRadius: 11, yRadius: 11).fill()
             b.draw(at: CGPoint(x: br.midX - s.width / 2, y: br.midY - s.height / 2))
         }

@@ -108,7 +108,7 @@ struct ZoneSplit: Equatable {
     var names: [String] { sideBySide ? ["Left half", "Right half"] : ["Top half", "Bottom half"] }
 }
 
-final class ZoneView: GlassDrawingView {
+final class ZoneView: PaneView {
     var layout: Layout?
     var highlight: Set<Int> = []
     var split: ZoneSplit?
@@ -117,8 +117,8 @@ final class ZoneView: GlassDrawingView {
     var title: String?
 
     /// A pane of glass and the label on it.
-    private struct Pane {
-        var tile: GlassTile
+    private struct Labelled {
+        var tile: Pane
         var label: NSAttributedString?
     }
 
@@ -126,52 +126,50 @@ final class ZoneView: GlassDrawingView {
         Geometry.pixelRect(unit: unit, in: bounds, gap: max(gap, 8))
     }
 
-    private var panes: [Pane] {
+    private var labelled: [Labelled] {
         guard let layout else { return [] }
-        var result: [Pane] = []
+        var result: [Labelled] = []
         for (i, zone) in layout.zones.enumerated() {
             if let split, split.zone == i {
                 for (h, unit) in split.halves(of: zone.rect).enumerated() {
                     let on = h == split.active
-                    result.append(Pane(tile: GlassTile(rect: zoneRect(unit), tint: on ? Glass.litTint : nil),
-                                       label: Glass.chipText(number: "\(i + 1)", split.names[h], lit: on)))
+                    result.append(Labelled(tile: Pane(zoneRect(unit), .zone, on ? .lit : .normal),
+                                       label: Style.chipText(number: "\(i + 1)", split.names[h], lit: on)))
                 }
                 continue
             }
             if merge?.contains(i) == true { continue }
             let on = highlight.contains(i)
-            result.append(Pane(tile: GlassTile(rect: zoneRect(zone.rect), tint: on ? Glass.litTint : nil),
-                               label: Glass.chipText(number: "\(i + 1)", zone.name, lit: on)))
+            result.append(Labelled(tile: Pane(zoneRect(zone.rect), .zone, on ? .lit : .normal),
+                               label: Style.chipText(number: "\(i + 1)", zone.name, lit: on)))
         }
         if let merge {
             let unit = merge.map { layout.zones[$0].rect }.reduce(CGRect.null) { $0.union($1) }
-            result.append(Pane(tile: GlassTile(rect: zoneRect(unit), tint: Glass.litTint),
-                               label: Glass.chipText(number: nil, "Merge " + merge.map { "\($0 + 1)" }.joined(separator: " + "))))
+            result.append(Labelled(tile: Pane(zoneRect(unit), .zone, .lit),
+                               label: Style.chipText(number: nil, "Merge " + merge.map { "\($0 + 1)" }.joined(separator: " + "))))
         }
         return result
     }
 
     /// Chips for the labels, and the title's at the top.
-    private var chips: [(GlassTile, NSAttributedString)] {
-        var result: [(GlassTile, NSAttributedString)] = []
-        for pane in panes {
+    private var chips: [(Pane, NSAttributedString)] {
+        var result: [(Pane, NSAttributedString)] = []
+        for pane in labelled {
             guard let label = pane.label else { continue }
             let r = pane.tile.rect
-            result.append((GlassTile(rect: Glass.chipRect(for: label, center: CGPoint(x: r.midX, y: r.midY), within: r),
-                                     radius: Glass.chipHeight / 2, regular: true), label))
+            result.append((Pane(Style.chipRect(for: label, center: CGPoint(x: r.midX, y: r.midY), within: r), .chip), label))
         }
         if let title, !title.isEmpty {
-            let label = Glass.chipText(number: nil, title, size: 14)
-            result.append((GlassTile(rect: Glass.chipRect(for: label, center: CGPoint(x: bounds.midX, y: 44), height: 36),
-                                     radius: 18, regular: true), label))
+            let label = Style.chipText(number: nil, title, size: 14)
+            result.append((Pane(Style.chipRect(for: label, center: CGPoint(x: bounds.midX, y: 44), height: 36), .chip), label))
         }
         return result
     }
 
-    override var glassTiles: [GlassTile] { panes.map(\.tile) + chips.map(\.0) }
+    override var panes: [Pane] { labelled.map(\.tile) + chips.map(\.0) }
 
     override func draw(_ dirtyRect: NSRect) {
-        drawGlassIfOffscreen()
-        for (tile, label) in chips { Glass.drawChipText(label, in: tile.rect) }
+        drawPanesIfOffscreen()
+        for (tile, label) in chips { Style.drawChipText(label, in: tile.rect) }
     }
 }

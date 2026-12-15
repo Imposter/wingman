@@ -44,11 +44,11 @@ class HoverControl: NSView {
     }
 
     func drawBackground() {
-        // Capsules, like the system's glass toolbars.
         let r = bounds.insetBy(dx: 1, dy: 1)
-        let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+        let radius = Style.theme.controlRadius(height: r.height)
+        let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
         if isOn {
-            Glass.accent.setFill()
+            Style.accent.setFill()
             path.fill()
         } else if isEnabled && (pressed || hovering) {
             NSColor.labelColor.withAlphaComponent(pressed ? 0.16 : 0.09).setFill()
@@ -113,12 +113,28 @@ final class TextButton: HoverControl {
     override func draw(_ dirtyRect: NSRect) {
         if primary {
             let r = bounds.insetBy(dx: 1, dy: 1)
-            let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
-            let accent = Glass.accent.withAlphaComponent(isEnabled ? (pressed ? 0.8 : 1) : 0.4)
+            let radius = Style.theme.controlRadius(height: r.height)
+            let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
+            let accent = Style.accent.withAlphaComponent(isEnabled ? (pressed ? 0.8 : 1) : 0.4)
             NSGradient(starting: accent.blended(withFraction: hovering ? 0.25 : 0.15, of: .white) ?? accent, ending: accent)?
                 .draw(in: path, angle: -90)
         } else {
             drawBackground()
         }
     }
+}
+
+@MainActor
+final class ActionMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: key)
+        target = self
+        keyEquivalentModifierMask = modifiers
+    }
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func fire() { handler() }
 }

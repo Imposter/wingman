@@ -96,8 +96,8 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 
 ### 🍎 Native
 - Lives in the menu bar: one small binary, no Electron, no background helpers
-- **Liquid Glass** on macOS 26 and later, vibrancy on older systems
-- Follows light/dark mode and your accent color
+- **Liquid Glass** on macOS 26 and later, and the classic look on older systems, picked automatically
+- Follows light/dark mode, your accent color and your glass setting in System Settings (see [Appearance](#-appearance))
 - Stays clear of macOS's own <kbd>⌃</kbd>-arrow Spaces shortcuts and the Globe tiling shortcuts
 - A proper **Settings** window (<kbd>⌘</kbd><kbd>,</kbd> from the menu): every shortcut can be changed or turned off
 - Nothing leaves your Mac: no accounts, no network access, no analytics
@@ -233,6 +233,20 @@ same part of the screen.
 
 **Name your desktops** (menu → **Name This Desktop…**) and the names show in the zone picker, the menu and on
 Mission Control's thumbnails. Presets and rules are saved next to your layouts, in `presets.json` and `rules.json`.
+
+## 🎨 Appearance
+
+Settings → **Appearance** has a live preview and these options:
+
+| Option | What it does |
+| --- | --- |
+| **Style** | **Automatic** uses Liquid Glass on macOS 26 and later and the classic look (flat zones, vibrancy panels) on older systems. You can choose **Classic** on any system. |
+| **Zones** | In Liquid Glass, **Clear** zones refract what's behind them, like the Dock. **Frosted** zones blur it, following the Clear/Tinted setting in System Settings → Appearance. |
+| **Highlight** | The colour of the zone under the pointer. **Accent colour** follows System Settings; with Multicolor, Wingman stays neutral. **Custom** lets you pick any colour. |
+| **Darken behind the fill board and editor** | Off by default, so the glass shows the windows behind it. Turn it up if you'd rather the board stand out. |
+
+The drawing code lives in `Sources/Wingman/Appearance/`. Each surface lists its panes (zones, labels, plates, bars), and a
+theme (`LiquidGlassTheme` or `ClassicTheme`) turns them into views. Adding a look means writing one more theme.
 
 ## 🪟 Spaces & Mission Control
 
