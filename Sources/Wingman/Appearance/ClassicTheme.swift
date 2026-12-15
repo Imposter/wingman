@@ -11,12 +11,18 @@ struct ClassicTheme: Theme {
     func controlRadius(height: CGFloat) -> CGFloat { min(6, height / 2) }
     func barRadius(height: CGFloat) -> CGFloat { min(12, height / 2) }
 
+    var labelText: NSColor { .labelColor }
+    var labelSecondaryText: NSColor { .secondaryLabelColor }
+    var labelEmphasisText: NSColor { Style.accent }
+
     func flatZone(_ state: Pane.State, small: Bool) -> FlatZone {
         let accent = Style.accent
-        let width: CGFloat = small ? 1 : 2
+        // Increase Contrast: solid, wider edges.
+        let contrast = Style.increaseContrast
+        let width: CGFloat = (small ? 1 : 2) + (contrast ? 1 : 0)
         switch state {
-        case .normal: return FlatZone(fill: accent.withAlphaComponent(0.12), edge: accent.withAlphaComponent(0.6), edgeWidth: width)
-        case .chosen: return FlatZone(fill: accent.withAlphaComponent(0.22), edge: accent.withAlphaComponent(0.85), edgeWidth: width)
+        case .normal: return FlatZone(fill: accent.withAlphaComponent(0.12), edge: accent.withAlphaComponent(contrast ? 1 : 0.6), edgeWidth: width)
+        case .chosen: return FlatZone(fill: accent.withAlphaComponent(0.22), edge: accent.withAlphaComponent(contrast ? 1 : 0.85), edgeWidth: width)
         case .lit: return FlatZone(fill: accent.withAlphaComponent(small ? 0.6 : 0.36), edge: accent, edgeWidth: width + 1)
         }
     }
@@ -37,8 +43,8 @@ struct ClassicTheme: Theme {
         } else {
             view.material.isHidden = false
             view.layer?.backgroundColor = nil
-            view.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-            view.layer?.borderWidth = 0.5
+            view.layer?.borderColor = (Style.increaseContrast ? NSColor.labelColor : NSColor.white.withAlphaComponent(0.18)).cgColor
+            view.layer?.borderWidth = Style.increaseContrast ? 1 : 0.5
         }
     }
 

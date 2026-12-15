@@ -1,8 +1,9 @@
 import AppKit
 import CoreImage
 
-/// One shape a surface wants drawn in the theme's material: a zone, a label capsule, or a plate behind
-/// a few lines of text. Surfaces say what a pane is and what state it's in; the theme decides its look.
+/// One shape a surface wants drawn: a zone, a label capsule, or a plate behind a few lines of text.
+/// Surfaces say what a pane is and what state it's in; the theme decides its look. Labels (chips and
+/// plates) always sit above zones, in a layer of their own.
 struct Pane: Equatable {
     enum Kind: Equatable {
         /// A zone of a layout.
@@ -13,6 +14,9 @@ struct Pane: Equatable {
         case plate
         /// The background of a panel or bar of controls (used for README pictures).
         case bar
+
+        /// Whether this backs a label, drawn above the zones.
+        var isLabel: Bool { self == .chip || self == .plate }
     }
 
     enum State: Equatable {
@@ -50,10 +54,17 @@ protocol Theme {
     /// A bar of controls (toolbars, toasts) of a given height.
     func barRadius(height: CGFloat) -> CGFloat
 
+    /// Text on chips and plates.
+    var labelText: NSColor { get }
+    var labelSecondaryText: NSColor { get }
+    /// A label's number when its zone is lit or hovered.
+    var labelEmphasisText: NSColor { get }
+
     /// A view showing one pane on screen, set up by `update`. Views are reused for other panes.
     func makePaneView() -> NSView
     func update(_ view: NSView, for pane: Pane)
-    /// The view the pane views go in: lets the theme group them (Liquid Glass blends panes that touch).
+    /// The view the zone views go in: lets the theme group them (Liquid Glass renders them together).
+    /// Labels go in a plain layer above it.
     func makePaneContainer(holding holder: NSView, frame: CGRect) -> NSView
 
     /// A container for controls, in the theme's material.

@@ -36,7 +36,8 @@ class PaneView: NSView {
         }
         let theme = Style.theme
         let dark = Style.isDark(self)
-        for pane in panes { theme.draw(pane, dark: dark) }
+        let all = panes
+        for pane in all.filter({ !$0.kind.isLabel }) + all.filter(\.kind.isLabel) { theme.draw(pane, dark: dark) }
     }
 
     /// Fills `host` with the dimming, a pane layer, and this view on top. Dimming drawn by this view would
@@ -55,12 +56,13 @@ class PaneView: NSView {
     }
 }
 
-/// The on-screen panes under a `PaneView`, one theme view per pane, reused as the panes change.
+/// The on-screen panes under a `PaneView`, one theme view per pane, reused as the panes change. Zones go
+/// in the theme's container; labels go in a plain layer above, so they never sit inside the zones' material.
 @MainActor
 final class PaneLayer: NSView {
     private let theme: Theme
-    private let holder: NSView
-    private var views: [NSView] = []
+    private let zones: Pool
+    private let labels: Pool
     private var shown: [Pane] = []
 
     override var isFlipped: Bool { true }
@@ -69,26 +71,43 @@ final class PaneLayer: NSView {
 
     init(frame: NSRect, theme: Theme) {
         self.theme = theme
-        holder = FlippedView(frame: CGRect(origin: .zero, size: frame.size))
-        holder.autoresizingMask = [.width, .height]
+        zones = Pool(size: frame.size)
+        labels = Pool(size: frame.size)
         super.init(frame: frame)
         autoresizingMask = [.width, .height]
-        let container = theme.makePaneContainer(holding: holder, frame: bounds)
+        let container = theme.makePaneContainer(holding: zones.holder, frame: bounds)
         container.autoresizingMask = [.width, .height]
         addSubview(container)
+        addSubview(labels.holder)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     func show(_ panes: [Pane]) {
         guard panes != shown else { return }
         shown = panes
-        while views.count < panes.count {
-            let view = theme.makePaneView()
-            holder.addSubview(view)
-            views.append(view)
+        zones.show(panes.filter { !$0.kind.isLabel }, theme: theme)
+        labels.show(panes.filter(\.kind.isLabel), theme: theme)
+    }
+
+    /// Views for one layer of panes.
+    @MainActor private final class Pool {
+        let holder: FlippedView
+        private var views: [NSView] = []
+
+        init(size: CGSize) {
+            holder = FlippedView(frame: CGRect(origin: .zero, size: size))
+            holder.autoresizingMask = [.width, .height]
         }
-        while views.count > panes.count { views.removeLast().removeFromSuperview() }
-        for (view, pane) in zip(views, panes) { theme.update(view, for: pane) }
+
+        func show(_ panes: [Pane], theme: Theme) {
+            while views.count < panes.count {
+                let view = theme.makePaneView()
+                holder.addSubview(view)
+                views.append(view)
+            }
+            while views.count > panes.count { views.removeLast().removeFromSuperview() }
+            for (view, pane) in zip(views, panes) { theme.update(view, for: pane) }
+        }
     }
 }
 

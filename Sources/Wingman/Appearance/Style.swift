@@ -47,6 +47,16 @@ enum Style {
         return CGFloat(min(max(v, 0), 1))
     }
 
+    /// Text on label chips and plates.
+    static var labelText: NSColor { theme.labelText }
+    static var labelSecondaryText: NSColor { theme.labelSecondaryText }
+    static var labelEmphasisText: NSColor { theme.labelEmphasisText }
+
+    // MARK: Accessibility (System Settings → Accessibility → Display)
+
+    static var increaseContrast: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+    static var reduceTransparency: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+
     static func isDark(_ view: NSView) -> Bool {
         view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
@@ -69,11 +79,11 @@ enum Style {
         if let number {
             s.append(NSAttributedString(string: number, attributes: [
                 .font: font(size + 2, .bold, rounded: true),
-                .foregroundColor: lit ? accent : NSColor.secondaryLabelColor,
+                .foregroundColor: lit ? labelEmphasisText : labelSecondaryText,
             ]))
             if !text.isEmpty { s.append(NSAttributedString(string: "   ")) }
         }
-        s.append(NSAttributedString(string: text, attributes: [.font: font(size, .semibold), .foregroundColor: NSColor.labelColor]))
+        s.append(NSAttributedString(string: text, attributes: [.font: font(size, .semibold), .foregroundColor: labelText]))
         return s
     }
 

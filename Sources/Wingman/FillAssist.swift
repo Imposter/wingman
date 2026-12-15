@@ -365,7 +365,7 @@ final class FillBoardView: PaneView {
             let text = Style.chipText(number: "\(z + 1)", name, size: 14, lit: z == active)
             let full = NSMutableAttributedString(attributedString: text)
             full.append(NSAttributedString(string: "   " + sub, attributes: [
-                .font: Style.font(12, .medium), .foregroundColor: NSColor.secondaryLabelColor]))
+                .font: Style.font(12, .medium), .foregroundColor: Style.labelSecondaryText]))
             let chip = Style.chipRect(for: full, center: CGPoint(x: r.midX, y: r.minY + 34), height: 36, within: r)
             return (chip, full)
         }

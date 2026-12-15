@@ -245,6 +245,12 @@ Settings → **Appearance** has a live preview and these options:
 | **Highlight** | The colour of the zone under the pointer. **Accent colour** follows System Settings; with Multicolor, Wingman stays neutral. **Custom** lets you pick any colour. |
 | **Darken behind the fill board and editor** | Off by default, so the glass shows the windows behind it. Turn it up if you'd rather the board stand out. |
 
+The Liquid Glass design follows Apple's [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass) guidance:
+- Labels never get glass of their own, so glass is never layered on glass. They sit on a dark dimming layer over the zone, which keeps them readable over any window.
+- Only the zone under the pointer takes a colour.
+- Buttons are capsules.
+- With **Reduce Transparency** the labels turn nearly opaque, and with **Increase Contrast** zones and labels get edges (System Settings → Accessibility → Display). Both designs follow these settings.
+
 The drawing code lives in `Sources/Wingman/Appearance/`. Each surface lists its panes (zones, labels, plates, bars), and a
 theme (`LiquidGlassTheme` or `ClassicTheme`) turns them into views. Adding a look means writing one more theme.
 

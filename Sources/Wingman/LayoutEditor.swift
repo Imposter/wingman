@@ -684,25 +684,25 @@ final class EditorView: PaneView, NSTextFieldDelegate {
         let scale = max(0.6, min(1, r.width / 300, r.height / 240))
         let number = NSAttributedString(string: "\(number)", attributes: [
             .font: Style.font(40 * scale, .bold, rounded: true),
-            .foregroundColor: hovered ? Style.accent : NSColor.labelColor,
+            .foregroundColor: hovered ? Style.labelEmphasisText : Style.labelText,
         ])
         let name = NSAttributedString(string: zone.name.isEmpty ? (hovered ? "Press R to name" : "") : zone.name, attributes: [
             .font: Style.font(16 * scale, .semibold),
-            .foregroundColor: zone.name.isEmpty ? NSColor.tertiaryLabelColor : NSColor.labelColor,
+            .foregroundColor: zone.name.isEmpty ? Style.labelSecondaryText : Style.labelText,
         ])
         let w = zone.rect.width, h = zone.rect.height
         let size = "\(Self.label(w)) × \(h > 1 - EditorModel.eps ? "full height" : Self.label(h))  ·  "
             + "\(Int((w * area.width).rounded())) × \(Int((h * area.height).rounded())) pt"
         let sizeText = NSAttributedString(string: size, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12 * max(scale, 0.85), weight: .medium),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: Style.labelSecondaryText,
         ])
         return [number, name, sizeText].filter { $0.length > 0 }
     }
 
     private func pillText(_ text: String, size: CGFloat) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
-            .font: Style.font(size, .medium), .foregroundColor: NSColor.labelColor,
+            .font: Style.font(size, .medium), .foregroundColor: Style.labelText,
         ])
     }
 }

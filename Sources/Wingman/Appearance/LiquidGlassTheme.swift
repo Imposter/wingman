@@ -1,8 +1,13 @@
 import AppKit
 
-/// macOS 26 and later: the system's Liquid Glass. Zones are clear glass (or frosted, in Settings), labels
-/// and bars standard glass that follows the Clear / Tinted choice in System Settings, controls capsules,
-/// and corners large and concentric.
+/// macOS 26 and later: the system's Liquid Glass, following Apple's "Adopting Liquid Glass" guidance:
+/// - Zones are clear glass (or regular, "frosted", in Settings), rendered together in a glass container.
+/// - Labels never get glass of their own (no glass on glass). They sit on a dark dimming layer, which Apple
+///   recommends for text over clear glass, so they read over any window.
+/// - Colour is used sparingly: only the lit zone takes the highlight colour.
+/// - Corners are large, and controls are capsules.
+/// Reduce Transparency is handled by the system for the glass, and here for the labels; Increase Contrast
+/// adds edges.
 @available(macOS 26.0, *)
 struct LiquidGlassTheme: Theme {
     let zoneRadius: CGFloat = 26
@@ -12,32 +17,58 @@ struct LiquidGlassTheme: Theme {
     func controlRadius(height: CGFloat) -> CGFloat { height / 2 }
     func barRadius(height: CGFloat) -> CGFloat { height / 2 }
 
+    var labelText: NSColor { .white }
+    var labelSecondaryText: NSColor { NSColor.white.withAlphaComponent(Style.increaseContrast ? 0.9 : 0.78) }
+    // Apple: emphasise with colour on the background (the lit zone), not on text.
+    var labelEmphasisText: NSColor { .white }
+
     private var frostedZones: Bool { Settings.shared.zoneGlass == .frosted }
 
     private func tint(_ state: Pane.State) -> NSColor? {
-        let neutral = !Style.hasHue
         switch state {
         case .normal: return nil
-        case .chosen: return neutral ? NSColor.white.withAlphaComponent(0.18) : Style.accent.withAlphaComponent(0.24)
-        case .lit: return neutral ? NSColor.white.withAlphaComponent(0.38) : Style.accent.withAlphaComponent(0.42)
+        // Chosen stays neutral, so at most one zone is coloured at a time.
+        case .chosen: return NSColor.white.withAlphaComponent(0.18)
+        case .lit: return Style.hasHue ? Style.accent.withAlphaComponent(0.42) : NSColor.white.withAlphaComponent(0.38)
         }
     }
 
+    /// The dimming under a label: a little over the 35% Apple suggests for bright content behind clear
+    /// glass, since labels sit over any window, and more with the accessibility settings.
+    private var scrim: NSColor {
+        NSColor.black.withAlphaComponent(Style.reduceTransparency ? 0.8 : Style.increaseContrast ? 0.6 : 0.42)
+    }
+
+    /// The edge Increase Contrast adds around zones and labels.
+    private var contrastEdge: NSColor { NSColor.white.withAlphaComponent(0.75) }
+
     // MARK: On screen
 
-    func makePaneView() -> NSView { NSGlassEffectView(frame: .zero) }
+    func makePaneView() -> NSView { GlassPaneView() }
 
     func update(_ view: NSView, for pane: Pane) {
-        guard let glass = view as? NSGlassEffectView else { return }
-        glass.frame = pane.rect
-        glass.cornerRadius = radius(of: pane)
-        // Clear glass shows the windows behind bending at its edges; standard glass is frosted.
-        glass.style = pane.kind == .zone && !frostedZones ? .clear : .regular
-        glass.tintColor = tint(pane.state)
+        guard let view = view as? GlassPaneView else { return }
+        view.frame = pane.rect
+        let radius = radius(of: pane)
+        let layer = view.layer
+        layer?.cornerRadius = radius
+        layer?.borderWidth = Style.increaseContrast ? (pane.state == .lit ? 2 : 1) : 0
+        layer?.borderColor = contrastEdge.cgColor
+        if pane.kind.isLabel {
+            view.glass.isHidden = true
+            layer?.backgroundColor = scrim.cgColor
+        } else {
+            view.glass.isHidden = false
+            layer?.backgroundColor = nil
+            view.glass.cornerRadius = radius
+            // Clear glass shows the windows behind bending at its edges; regular glass is frosted.
+            view.glass.style = pane.kind == .zone && !frostedZones ? .clear : .regular
+            view.glass.tintColor = tint(pane.state)
+        }
     }
 
     func makePaneContainer(holding holder: NSView, frame: CGRect) -> NSView {
-        // The system draws grouped panes together, and blends ones that touch.
+        // Renders the zones together, in fewer passes. Zones are 8 pt apart, so spacing 0 keeps them separate.
         let container = NSGlassEffectContainerView(frame: frame)
         container.spacing = 0
         container.contentView = holder
@@ -56,11 +87,13 @@ struct LiquidGlassTheme: Theme {
 
     func flatZone(_ state: Pane.State, small: Bool) -> FlatZone {
         // Frosted panes with a bright rim; a lit one takes the highlight colour.
-        let accent = Style.accent
+        let accent = Style.hasHue ? Style.accent : NSColor.white
+        let edge: CGFloat = Style.increaseContrast ? 0.9 : 0.42
+        let width: CGFloat = Style.increaseContrast ? 2 : 1
         switch state {
-        case .normal: return FlatZone(fill: .white.withAlphaComponent(small ? 0.12 : 0.1), edge: .white.withAlphaComponent(0.42), edgeWidth: 1)
-        case .chosen: return FlatZone(fill: .white.withAlphaComponent(0.22), edge: .white.withAlphaComponent(0.6), edgeWidth: 1)
-        case .lit: return FlatZone(fill: accent.withAlphaComponent(small ? 0.6 : 0.4), edge: .white.withAlphaComponent(0.9), edgeWidth: 2)
+        case .normal: return FlatZone(fill: .white.withAlphaComponent(small ? 0.12 : 0.1), edge: .white.withAlphaComponent(edge), edgeWidth: width)
+        case .chosen: return FlatZone(fill: .white.withAlphaComponent(0.22), edge: .white.withAlphaComponent(max(edge, 0.6)), edgeWidth: width)
+        case .lit: return FlatZone(fill: accent.withAlphaComponent(small ? 0.6 : 0.4), edge: .white.withAlphaComponent(0.9), edgeWidth: width + 1)
         }
     }
 
@@ -70,6 +103,11 @@ struct LiquidGlassTheme: Theme {
         let r = pane.rect
         let radius = radius(of: pane)
         let path = CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        if pane.kind.isLabel {
+            HandDrawn.fill(path, scrim)
+            if Style.increaseContrast { HandDrawn.stroke(r, radius: radius, contrastEdge, width: 1) }
+            return
+        }
         let frosted = pane.kind != .zone || frostedZones
         let amount = Style.glassTintAmount
 
@@ -96,5 +134,25 @@ struct LiquidGlassTheme: Theme {
             ctx.restoreGState()
         }
         HandDrawn.stroke(r, radius: radius, NSColor.white.withAlphaComponent(dark ? 0.22 : 0.75), width: 1)
+    }
+}
+
+/// One pane on screen: a glass view for zones, or a plain dimming layer for labels.
+@available(macOS 26.0, *)
+final class GlassPaneView: NSView {
+    let glass = NSGlassEffectView()
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
+        glass.autoresizingMask = [.width, .height]
+        addSubview(glass)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        glass.frame = bounds
     }
 }
