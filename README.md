@@ -49,13 +49,13 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 <td width="50%" valign="top">
 
 ### 🖱️ Drag to zone
-- **Hold <kbd>⇧</kbd> while dragging** and the zones fade in
+- **Hold <kbd>⇧</kbd> while dragging** and the zones fade in. Or set zones to show on **every drag** in Settings, and hold <kbd>⇧</kbd> to move a window freely instead. Then zones wait until you clearly mean it: the window has moved a good way and is heading for an empty zone or a screen edge (or the menu bar), or has gone a long way. Nudging a window aside doesn't bring them up
 - <kbd>⇧</kbd><kbd>⌥</kbd> spans from one zone to another
 - **Hold still over a zone** and it splits in half: drop into the top or bottom (or left or right) half. A window that filled that zone moves into the other half
 - **Hold still on the line between two zones** and they merge into one
 - Splits and merges stick: they change the desktop's layout. A built-in layout is copied into one of your own first ("Focus Custom 1"), which later splits and merges keep editing
 - Ignores text selection and resizing: only real window moves count
-- Release <kbd>⇧</kbd> before you let go to cancel
+- **Press <kbd>Esc</kbd>** (or release <kbd>⇧</kbd>) before you let go to cancel: the window stays where you drop it
 
 </td>
 </tr>
@@ -120,6 +120,7 @@ These are the defaults. To change one, open **Settings → Shortcuts**, click it
 | Center stage (40% wide on 32:9, 50% on 21:9) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> |
 | Undo the last move of that window | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Z</kbd> |
 | Take out of its zone, back to its original size | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌫</kbd> · or just drag it away |
+| Fill the rest of this desktop | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>F</kbd> |
 | Drop into a zone while dragging | hold <kbd>⇧</kbd> (<kbd>⌥</kbd> spans · pause in a zone to split it, on a line to merge) |
 
 At a screen edge, a window spanning several zones collapses to the last one, and a single zone moves to the next display.
@@ -152,6 +153,36 @@ At a screen edge, a window spanning several zones collapses to the last one, and
 | <kbd>Esc</kbd> | Close |
 
 </details>
+
+### Dragging without ⇧
+
+In **Settings → General → Show zones while dragging**, choose **Always** and the zones appear whenever you drag a
+window; hold <kbd>⇧</kbd> to move one without snapping. macOS's own tiling reacts to the same drags, so turn off
+**Drag windows to screen edges to tile** and **Drag windows to menu bar to fill screen** in **System Settings →
+Desktop & Dock → Windows**. Wingman warns you while they're on and has a button that opens that page; it never
+changes them itself.
+
+## 🧲 Fill the rest
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-fill-dark.png">
+  <img src="docs/screenshot-fill-light.png" alt="The fill board over a Focus layout: the editor sits in the middle zone, and the left zone offers the desktop's other windows as cards" width="880">
+</picture>
+
+<sub>After the first snap on a desktop, the rest of its windows are one click away.</sub>
+
+</div>
+
+Snap the first window on a desktop and Wingman offers the others, like Windows' Snap Assist:
+
+- **Click a window** to put it in the highlighted zone; the next empty zone lights up
+- **Drag a window** into any zone, or **drag placed windows between zones** to move or swap them. Windows move as you go
+- Click an empty zone (or press <kbd>⇥</kbd> or its number) to fill it next · <kbd>←</kbd><kbd>→</kbd> and <kbd>↩</kbd> pick from the keyboard
+- **Save as Preset…** keeps the arrangement for next time · <kbd>Esc</kbd> or **Done** closes
+- Open it any time with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>F</kbd>. In **Settings → General** choose whether it appears after the first snap on a desktop (the default), after every snap, or never
+- Cards show the app's icon and the window's shape. Turn on window pictures in Settings if you like; they need Screen Recording permission, which macOS asks you to confirm every month
 
 ## 🎨 Layouts
 
@@ -221,7 +252,7 @@ Every action is a link, so it works from scripts, Shortcuts, Raycast or Alfred. 
 ```bash
 open -g wingman://move/right        # also left, up, down; grow/<dir>, shrink/<dir>
 open -g wingman://zone/2
-open -g wingman://maximize          # center, undo, restore, picker
+open -g wingman://maximize          # center, undo, restore, fill, picker
 open -g wingman://layout/focus      # next-layout, show-layout
 open -g wingman://edit-layout       # new-layout, capture-layout
 open -g wingman://preset/Coding     # or preset/1; save-preset/<name> saves this desktop without asking
@@ -278,6 +309,7 @@ Sources/Wingman/
 ├── Presets.swift · PresetUI.swift  presets, app rules and their menus and dialogs
 ├── ZonePicker.swift             ⌃⌥Space glass picker
 ├── DragSnap.swift               ⇧-drag into zones
+├── FillAssist.swift · Thumbnails.swift  the fill board offered after a snap
 ├── MissionControlOverlay.swift  zone grids and drops in Mission Control
 ├── Arrivals.swift               snap windows that arrive on another desktop
 ├── Spaces.swift                 read-only Spaces info from the window server

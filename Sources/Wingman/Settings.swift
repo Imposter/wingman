@@ -24,6 +24,34 @@ final class Settings {
         set { defaults.set(newValue, forKey: "restoreOnDragOut") }
     }
 
+    /// When the fill board offers this desktop's other windows after a snap.
+    var fillAssist: FillAssist.Mode {
+        get { defaults.string(forKey: "fillAssist").flatMap(FillAssist.Mode.init) ?? .firstSnap }
+        set { defaults.set(newValue.rawValue, forKey: "fillAssist") }
+    }
+
+    /// Show window pictures on the fill board (needs Screen Recording) instead of app icons.
+    var fillAssistThumbnails: Bool {
+        get { defaults.bool(forKey: "fillAssistThumbnails") }
+        set { defaults.set(newValue, forKey: "fillAssistThumbnails") }
+    }
+
+    /// Whether dragging a window shows the zones only while ⇧ is held, or always (⇧ then moves it freely).
+    enum DragActivation: String, CaseIterable {
+        case holdShift = "shift", always
+        var title: String {
+            switch self {
+            case .holdShift: "While holding ⇧"
+            case .always: "Always (hold ⇧ to move freely)"
+            }
+        }
+    }
+
+    var dragActivation: DragActivation {
+        get { defaults.string(forKey: "dragActivation").flatMap(DragActivation.init) ?? .holdShift }
+        set { defaults.set(newValue.rawValue, forKey: "dragActivation") }
+    }
+
     var dragSnap: Bool {
         get { defaults.object(forKey: "dragSnap") == nil ? true : defaults.bool(forKey: "dragSnap") }
         set { defaults.set(newValue, forKey: "dragSnap") }
@@ -81,5 +109,37 @@ final class Settings {
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         map[space.storageKey] = trimmed.isEmpty ? nil : trimmed
         spaceNames = map
+    }
+}
+
+/// macOS's own window tiling (System Settings → Desktop & Dock → Windows), which reacts to the same
+/// drags as Wingman's zones. Read only: Wingman never changes these, it sends you to System Settings.
+enum MacTiling {
+    private static let domain = "com.apple.WindowManager" as CFString
+
+    /// An unset switch is on: that's the macOS default.
+    private static func isOn(_ key: String) -> Bool {
+        CFPreferencesAppSynchronize(domain)
+        guard let value = CFPreferencesCopyAppValue(key as CFString, domain) else { return true }
+        return (value as? Bool) ?? ((value as? Int).map { $0 != 0 } ?? true)
+    }
+
+    /// "Drag windows to left or right edge of screen to tile".
+    static var edgeDrag: Bool { isOn("EnableTilingByEdgeDrag") }
+    /// "Drag windows to menu bar to fill screen".
+    static var topDrag: Bool { isOn("EnableTopTilingByEdgeDrag") }
+
+    /// The switches that would fight with zones shown on every drag, as System Settings names them.
+    static var conflicting: [String] {
+        var names: [String] = []
+        if edgeDrag { names.append("Drag windows to screen edges to tile") }
+        if topDrag { names.append("Drag windows to menu bar to fill screen") }
+        return names
+    }
+
+    @MainActor
+    static func openSettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!
+        NSWorkspace.shared.open(url)
     }
 }

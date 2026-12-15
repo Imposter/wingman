@@ -102,7 +102,7 @@ enum Engine {
     static func snapToZone(_ n: Int) {
         guard let t = focusedTarget() else { return }
         guard t.layout.zones.indices.contains(n - 1) else { return NSSound.beep() }
-        snap(t, zones: [n - 1])
+        snap(t, zones: [n - 1], offerFill: true)
     }
 
     /// Fills the screen (inside the gaps); pressing again puts the window back.
@@ -210,10 +210,12 @@ enum Engine {
     /// Both decide where a window already in those zones goes when the two swap.
     @discardableResult
     static func snap(window: AXWindow, id: CGWindowID, zones: Set<Int>, layout: Layout, screen: NSScreen,
-                     from origin: CGRect? = nil, arriving: Bool = false, swap: Bool = true) -> CGRect? {
+                     from origin: CGRect? = nil, arriving: Bool = false, swap: Bool = true,
+                     offerFill: Bool = false) -> CGRect? {
         guard let frame = window.frame else { return nil }
         let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
-        return snap(t, zones: zones, swap: swap, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current)
+        return snap(t, zones: zones, swap: swap, origin: arriving ? .elsewhere : origin.map { .frame($0) } ?? .current,
+                    offerFill: offerFill)
     }
 
     /// Drops a window into one half of a zone you split while Shift-dragging. The split is kept: it becomes
@@ -298,7 +300,7 @@ enum Engine {
     /// Snaps the focused window into some zones of a layout (used by the zone picker).
     static func snapFocused(zones: Set<Int>, layout: Layout) {
         guard let t = focusedTarget(), !zones.isEmpty else { return }
-        snap(Target(window: t.window, id: t.id, frame: t.frame, screen: t.screen, layout: layout), zones: zones)
+        snap(Target(window: t.window, id: t.id, frame: t.frame, screen: t.screen, layout: layout), zones: zones, offerFill: true)
     }
 
     // MARK: Internals
@@ -386,7 +388,10 @@ enum Engine {
 
     @discardableResult
     private static func snap(_ t: Target, zones: Set<Int>, exact: CGRect? = nil, swap: Bool = true,
-                             origin: Origin = .current) -> CGRect {
+                             origin: Origin = .current, offerFill: Bool = false) -> CGRect {
+        // Whether this is the desktop's first snapped window decides if the fill board appears.
+        let offer = offerFill && Settings.shared.fillAssist != .off && !FillAssist.shared.isOpen
+        let first = offer && occupiedZones(for: t).isEmpty
         let target = exact ?? Geometry.pixelRect(unit: t.layout.unitRect(zones), in: t.screen.axVisibleFrame,
                                                  gap: Settings.shared.gap)
         // Work out the swap before moving, while the other window is still where it was.
@@ -400,6 +405,7 @@ enum Engine {
                 apply(trade.occupant.target, rect, zones: nil)
             }
         }
+        if offer { FillAssist.shared.offer(layout: t.layout, screen: t.screen, first: first) }
         return actual
     }
 
@@ -451,6 +457,12 @@ enum Engine {
             return Occupant(target: target, zones: covered)
         }
         return nil
+    }
+
+    /// Zones taken by other snapped windows on the window's desktop, plus the ones it's in itself.
+    static func takenZones(window: AXWindow, id: CGWindowID?, frame: CGRect, screen: NSScreen, layout: Layout) -> Set<Int> {
+        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
+        return occupiedZones(for: t).union(currentZones(t) ?? [])
     }
 
     private static func occupiedZones(for t: Target) -> Set<Int> {

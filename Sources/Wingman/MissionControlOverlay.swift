@@ -151,7 +151,7 @@ final class MissionControlOverlay: NSObject {
         guard let id = window.windowID else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             MainActor.assumeIsolated {
-                _ = Engine.snap(window: window, id: id, zones: zones, layout: layout, screen: screen)
+                _ = Engine.snap(window: window, id: id, zones: zones, layout: layout, screen: screen, offerFill: true)
             }
         }
     }

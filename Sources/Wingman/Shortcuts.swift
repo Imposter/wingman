@@ -10,6 +10,7 @@ enum Action: Hashable {
     case centerStage
     case undo
     case restore
+    case fill
     case nextLayout
     case showLayout
     case picker
@@ -27,6 +28,7 @@ enum Action: Hashable {
         case .centerStage: Engine.centerStage()
         case .undo: Engine.undo()
         case .restore: Engine.restore()
+        case .fill: FillAssist.shared.openForFocusedScreen()
         case .nextLayout: Engine.cycleLayout()
         case .showLayout: Engine.showLayout()
         case .picker: ZonePicker.shared.toggle()
@@ -48,6 +50,7 @@ extension Action {
         case .centerStage: "center"
         case .undo: "undo"
         case .restore: "restore"
+        case .fill: "fill"
         case .nextLayout: "next-layout"
         case .showLayout: "show-layout"
         case .picker: "picker"
@@ -66,6 +69,7 @@ extension Action {
         case .centerStage: "Center stage"
         case .undo: "Undo last move"
         case .restore: "Take out of zone (original size)"
+        case .fill: "Fill the rest of this desktop"
         case .nextLayout: "Next layout for this desktop"
         case .showLayout: "Show layout"
         case .picker: "Zone picker"
@@ -188,6 +192,7 @@ enum Bindings {
         list.append((.centerStage, Shortcut(keyCode: kVK_ANSI_C, modifiers: hyper)))
         list.append((.undo, Shortcut(keyCode: kVK_ANSI_Z, modifiers: hyper)))
         list.append((.restore, Shortcut(keyCode: kVK_Delete, modifiers: hyper)))
+        list.append((.fill, Shortcut(keyCode: kVK_ANSI_F, modifiers: hyper)))
         list.append((.nextLayout, Shortcut(keyCode: kVK_ANSI_L, modifiers: hyper)))
         list.append((.picker, Shortcut(keyCode: kVK_Space, modifiers: hyper)))
         list.append((.showLayout, Shortcut(keyCode: kVK_ANSI_Slash, modifiers: hyper)))

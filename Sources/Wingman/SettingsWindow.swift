@@ -47,6 +47,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Coming back from System Settings: pick up permission and tiling changes.
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.general.macTiling = MacTiling.conflicting
+        model.general.screenRecordingAllowed = Thumbnails.isAllowed
+    }
+
     func windowWillClose(_ notification: Notification) {
         model.stopRecording()
     }
@@ -71,6 +77,8 @@ final class SettingsModel: ObservableObject {
         presets = Presets.shared.all
         rules = AppRules.shared.all
         shortcutVersion += 1
+        general.macTiling = MacTiling.conflicting
+        general.screenRecordingAllowed = Thumbnails.isAllowed
     }
 
     // MARK: Recording shortcuts
@@ -141,7 +149,12 @@ final class GeneralModel: ObservableObject {
     @Published var snapOnArrival = Settings.shared.snapOnArrival
     @Published var swap = Settings.shared.swapOnSnap
     @Published var dragSnap = Settings.shared.dragSnap
+    @Published var dragActivation = Settings.shared.dragActivation
+    @Published var macTiling = MacTiling.conflicting
     @Published var restoreOnDragOut = Settings.shared.restoreOnDragOut
+    @Published var fillAssist = Settings.shared.fillAssist
+    @Published var fillThumbnails = Settings.shared.fillAssistThumbnails
+    @Published var screenRecordingAllowed = Thumbnails.isAllowed
     @Published var mcZones = Settings.shared.missionControlZones
     @Published var gap = Double(Settings.shared.gap)
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -154,9 +167,29 @@ private struct GeneralTab: View {
     var body: some View {
         Form {
             Section("Snapping") {
-                Toggle("Shift-drag windows into zones", isOn: $m.dragSnap)
+                Toggle("Drag windows into zones", isOn: $m.dragSnap)
                     .onChange(of: m.dragSnap) { _, v in Settings.shared.dragSnap = v }
-                Toggle("Restore a window's size when you drag it out of its zone", isOn: $m.restoreOnDragOut)
+                Picker("Show zones while dragging", selection: $m.dragActivation) {
+                    ForEach(Settings.DragActivation.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .disabled(!m.dragSnap)
+                .onChange(of: m.dragActivation) { _, v in
+                    Settings.shared.dragActivation = v
+                    m.macTiling = MacTiling.conflicting
+                }
+                if m.dragSnap, m.dragActivation == .always, !m.macTiling.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("macOS tiles windows on the same drags", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("Turn off “\(m.macTiling.joined(separator: "” and “"))” in Desktop & Dock → Windows, or macOS and Wingman will both react when you drag a window to the edge or the top of the screen.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("Open Desktop & Dock Settings…") { MacTiling.openSettings() }
+                            Button("Check Again") { m.macTiling = MacTiling.conflicting }
+                        }
+                    }
+                }
+                Toggle("Restore a window's size when you drop it outside the zones", isOn: $m.restoreOnDragOut)
                     .onChange(of: m.restoreOnDragOut) { _, v in Settings.shared.restoreOnDragOut = v }
                 Toggle("Swap windows when snapping onto one", isOn: $m.swap)
                     .onChange(of: m.swap) { _, v in Settings.shared.swapOnSnap = v }
@@ -167,6 +200,22 @@ private struct GeneralTab: View {
                     }
                 }
                 .onChange(of: m.gap) { _, v in Settings.shared.gap = CGFloat(v) }
+            }
+            Section("Fill the rest") {
+                Picker("Offer this desktop's other windows", selection: $m.fillAssist) {
+                    ForEach(FillAssist.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .onChange(of: m.fillAssist) { _, v in Settings.shared.fillAssist = v }
+                Toggle("Show window pictures instead of app icons", isOn: $m.fillThumbnails)
+                    .onChange(of: m.fillThumbnails) { _, v in
+                        Settings.shared.fillAssistThumbnails = v
+                        if v, !Thumbnails.isAllowed { Thumbnails.requestAccess() }
+                        m.screenRecordingAllowed = Thumbnails.isAllowed
+                    }
+                if m.fillThumbnails && !m.screenRecordingAllowed {
+                    Text("Needs Screen Recording: allow Wingman in System Settings → Privacy & Security → Screen & System Audio Recording. macOS asks you to confirm it again each month.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Desktops") {
                 Toggle("Snap windows moved to a desktop into a zone", isOn: $m.snapOnArrival)
@@ -203,7 +252,7 @@ private struct ShortcutsTab: View {
             ("Moving windows", d.map { .move($0) } + d.map { .grow($0) } + d.map { .shrink($0) }
                 + [.maximize, .centerStage, .undo, .restore]),
             ("Zones", (1...9).map { .zone($0) }),
-            ("Layouts", [.picker, .nextLayout, .showLayout, .editLayout]),
+            ("Layouts", [.picker, .fill, .nextLayout, .showLayout, .editLayout]),
             ("Presets", (1...9).map { .preset($0) }),
         ]
     }

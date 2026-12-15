@@ -17,7 +17,7 @@ enum DemoRenderer {
     private static let menuBar: CGFloat = 24
     private static var visible: CGRect { CGRect(x: 0, y: menuBar, width: size.width, height: size.height - menuBar) }
 
-    enum Scene: String, CaseIterable { case drag, picker, editor }
+    enum Scene: String, CaseIterable { case drag, picker, editor, fill }
 
     static func runIfRequested() -> Bool {
         guard let path = ProcessInfo.processInfo.environment["WINGMAN_RENDER_DEMO"] else { return false }
@@ -60,6 +60,7 @@ enum DemoRenderer {
             case .drag: drawDragScene(dark: dark)
             case .picker: drawPickerScene(ctx: ctx, dark: dark, appearance: appearance)
             case .editor: drawEditorScene(ctx: ctx, dark: dark, appearance: appearance)
+            case .fill: drawFillScene(dark: dark)
             }
             drawMenuBar(dark: dark)
         }
@@ -128,6 +129,37 @@ enum DemoRenderer {
         drawGlass(in: bar, radius: 16, ctx: ctx, dark: dark)
         if let image = snapshot(toolbar, appearance: appearance) { drawImage(image, in: bar, ctx: ctx) }
         drawPointer(at: mouse, crosshair: true)
+    }
+
+    /// "Fill the rest": the first window went into the middle of Focus; the board offers the others.
+    private static func drawFillScene(dark: Bool) {
+        let focus = Layout.builtIn("focus")!
+        let zones = focus.zones.map { Geometry.pixelRect(unit: $0.rect, in: visible, gap: 8) }
+        drawWindow(.notes, in: CGRect(x: 180, y: 110, width: 620, height: 420), dark: dark)
+        drawWindow(.terminal, in: CGRect(x: 1900, y: 260, width: 520, height: 360), dark: dark)
+        drawWindow(.code, in: zones[1], dark: dark)
+
+        let app = "/System/Applications/"
+        let candidates = [
+            FillItem.demo(app: app + "Notes.app", name: "Notes", title: "Launch checklist", size: CGSize(width: 620, height: 420)),
+            FillItem.demo(app: app + "Utilities/Terminal.app", name: "Terminal", title: "zsh — build", size: CGSize(width: 520, height: 360)),
+            FillItem.demo(app: app + "Calendar.app", name: "Calendar", title: "This week", size: CGSize(width: 900, height: 640)),
+            FillItem.demo(app: app + "Mail.app", name: "Mail", title: "Inbox", size: CGSize(width: 1000, height: 700)),
+        ]
+        let placed = FillItem.demo(app: "/System/Applications/TextEdit.app", name: "TextEdit", title: "main.swift",
+                                   size: zones[1].size)
+        let view = FillBoardView(frame: CGRect(origin: .zero, size: size))
+        view.area = visible
+        view.layout = focus
+        view.gap = 10
+        var state = FillState()
+        state.placed = [(placed, [1])]
+        state.candidates = candidates
+        state.emptyZones = [0, 2]
+        let cardHover = CGPoint(x: zones[0].midX - 60, y: zones[0].midY - 40)
+        view.demoApply(state, mouse: cardHover)
+        draw(view)
+        drawPointer(at: cardHover)
     }
 
     // MARK: Made-up desktop

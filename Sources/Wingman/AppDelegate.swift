@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "center": Engine.centerStage()
             case "undo": Engine.undo()
             case "restore": Engine.restore()
+            case "fill": FillAssist.shared.openForFocusedScreen()
             case "next-layout": Engine.cycleLayout()
             case "show-layout": Engine.showLayout()
             case "picker": ZonePicker.shared.toggle()
@@ -216,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sub.addItem(.separator())
         sub.addItem(menuItem("Fill Screen", .maximize))
         sub.addItem(menuItem("Take Out of Zone", .restore))
+        sub.addItem(menuItem("Fill the Rest…", .fill))
         sub.addItem(menuItem("Center Stage", .centerStage))
         sub.addItem(menuItem("Undo Last Move", .undo))
         item.submenu = sub
@@ -237,11 +239,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Center stage", Bindings.groupTitle([.centerStage])),
             ("Undo last move", Bindings.groupTitle([.undo])),
             ("Take out of zone (original size)", Bindings.groupTitle([.restore])),
+            ("Fill the rest of this desktop", Bindings.groupTitle([.fill])),
             ("Next layout for this desktop", Bindings.groupTitle([.nextLayout])),
             ("Show layout", Bindings.groupTitle([.showLayout])),
             ("Edit this desktop's layout", Bindings.groupTitle([.editLayout])),
             ("Apply preset 1–9", Bindings.groupTitle((1...9).map { .preset($0) })),
-            ("Drop into a zone while dragging", "hold ⇧ (⌥ spans)"),
+            ("Drop into a zone while dragging", Settings.shared.dragActivation == .always
+                ? "just drag (⌥ spans · ⇧ moves freely)" : "hold ⇧ (⌥ spans)"),
             ("Split a zone while dragging", "pause in it"),
             ("Merge two zones while dragging", "pause on the line"),
         ]

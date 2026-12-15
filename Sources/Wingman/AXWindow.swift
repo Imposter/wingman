@@ -50,6 +50,11 @@ struct AXWindow {
         if let v = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, v) }
     }
 
+    /// Brings the window to the front of its app's windows.
+    func raise() {
+        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+    }
+
     func setSize(_ s: CGSize) {
         var s = s
         if let v = AXValueCreate(.cgSize, &s) { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, v) }

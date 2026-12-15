@@ -1,8 +1,9 @@
 import AppKit
 
-/// Hold ⇧ while dragging a window: the screen's zones fade in, the one under the pointer lights up,
-/// and letting go snaps the window into it. Add ⌥ to span from the zone you were in when you pressed
-/// it to the one under the pointer. Releasing ⇧ before letting go cancels. Holding the pointer still over a
+/// Hold ⇧ while dragging a window (or just drag, with zones set to show always): the screen's zones fade
+/// in, the one under the pointer lights up, and letting go snaps the window into it. Add ⌥ to span from the
+/// zone you were in when you pressed it to the one under the pointer. Releasing ⇧ (or, when zones always
+/// show, pressing it) before letting go cancels. Holding the pointer still over a
 /// zone for a moment splits it in half, so you can drop into either half; holding it on the line between
 /// two zones merges them. Either change is kept in the desktop's layout (a built-in one is copied first).
 @MainActor
@@ -15,7 +16,8 @@ final class DragSnap {
     private var window: AXWindow?
     private var startFrame: CGRect?
     private var isWindowDrag = false
-    private var restoredSize = false
+    /// Esc was pressed: nothing snaps (or changes size) until the mouse goes up.
+    private var cancelled = false
     private var lastPoint: CGPoint = .zero
     private var lastUpdate = Date.distantPast
 
@@ -34,6 +36,15 @@ final class DragSnap {
         case split(Int)
         case merge(Int, Int)
     }
+    /// How far (in points) a window has to travel before zones show on their own, or before a dropped
+    /// window gets its original size back: nudging a window aside to see under it does neither.
+    private static let intentDistance: CGFloat = 120
+    /// Past this, zones show on their own wherever the pointer is.
+    private static let longDistance: CGFloat = 400
+    /// How close to a screen edge counts as heading for it.
+    private static let edgeBand: CGFloat = 80
+    /// Zones already holding a window when this drag started, per screen.
+    private var taken: (screen: NSScreen, zones: Set<Int>)?
     private static let dwellTime: TimeInterval = 0.6
     private static let dwellRadius: CGFloat = 24
 
@@ -46,11 +57,10 @@ final class DragSnap {
 
     func mouseDragged(to point: CGPoint, flags: CGEventFlags) {
         lastPoint = point
-        guard downPoint != nil, !inMissionControl, Settings.shared.dragSnap else { return }
+        guard downPoint != nil, !inMissionControl, !cancelled, Settings.shared.dragSnap else { return }
         // Find the window while the pointer is still on it, so pressing ⇧ later in the drag works too.
         probe()
-        if !flags.contains(.maskShift) { restoreSizeIfDraggedOut(to: point) }
-        guard flags.contains(.maskShift) else {
+        guard Self.zonesWanted(flags), overlay != nil || meantToMove(flags, at: point) else {
             if overlay != nil { cancel() }
             return
         }
@@ -63,8 +73,8 @@ final class DragSnap {
     }
 
     func flagsChanged(_ flags: CGEventFlags) {
-        guard downPoint != nil, !inMissionControl, Settings.shared.dragSnap else { return }
-        if !flags.contains(.maskShift) {
+        guard downPoint != nil, !inMissionControl, !cancelled, Settings.shared.dragSnap else { return }
+        if !Self.zonesWanted(flags) || (overlay == nil && !meantToMove(flags, at: lastPoint)) {
             if overlay != nil { cancel() }
         } else if flags.contains(.maskAlternate) != (spanAnchor != nil) || overlay == nil {
             if !flags.contains(.maskAlternate) { spanAnchor = nil }
@@ -73,10 +83,58 @@ final class DragSnap {
         }
     }
 
+    /// Held ⇧ asks for zones straight away. Zones that show on their own wait until the window has gone
+    /// some way and the pointer is over an empty zone or near a screen edge, or has gone a long way.
+    private func meantToMove(_ flags: CGEventFlags, at point: CGPoint) -> Bool {
+        if flags.contains(.maskShift) { return true }
+        let distance = travelled
+        if distance >= Self.longDistance { return true }
+        guard distance >= Self.intentDistance,
+              let screen = NSScreen.best(for: CGRect(origin: point, size: CGSize(width: 1, height: 1))) else { return false }
+        // Near the left, right or bottom edge, or up against the menu bar: title bars sit close to the
+        // top already, so the top only counts once the pointer reaches it.
+        let frame = screen.axFrame
+        let b = Self.edgeBand
+        if point.x - frame.minX < b || frame.maxX - point.x < b || frame.maxY - point.y < b
+            || point.y <= screen.axVisibleFrame.minY + 2 {
+            return true
+        }
+        let layout = Settings.shared.layout(for: screen)
+        let unit = Geometry.unitRect(of: CGRect(origin: point, size: .zero), in: screen.axVisibleFrame).origin
+        guard let zone = layout.zones.indices.first(where: { layout.zones[$0].rect.contains(unit) }) else { return false }
+        return !takenZones(on: screen, layout: layout).contains(zone)
+    }
+
+    private func takenZones(on screen: NSScreen, layout: Layout) -> Set<Int> {
+        if let taken, taken.screen === screen { return taken.zones }
+        guard let window, let start = startFrame else { return [] }
+        let zones = Engine.takenZones(window: window, id: window.windowID, frame: start, screen: screen, layout: layout)
+        taken = (screen, zones)
+        return zones
+    }
+
+    private var travelled: CGFloat { downPoint.map { lastPoint.distance(to: $0) } ?? 0 }
+
+    /// Zones show while ⇧ is held, or, when set to always show, unless it is.
+    private static func zonesWanted(_ flags: CGEventFlags) -> Bool {
+        let shift = flags.contains(.maskShift)
+        return Settings.shared.dragActivation == .always ? !shift : shift
+    }
+
+    /// Esc during a drag: the zones go away and letting go leaves the window where it is.
+    func escape() {
+        guard downPoint != nil, !cancelled, overlay != nil || window != nil else { return }
+        cancelled = true
+        cancel()
+        trace("drag cancelled with Esc")
+    }
+
     func mouseUp(at point: CGPoint) {
         defer { reset() }
+        guard !cancelled else { return }
         guard let overlay, isWindowDrag, let window, let id = window.windowID, let layout = overlay.layout else {
             self.overlay?.hide()
+            restoreSizeIfDroppedOutside(at: point)
             return
         }
         let zones = overlay.highlight
@@ -106,7 +164,7 @@ final class DragSnap {
         // Let the app finish its own drag before resizing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             MainActor.assumeIsolated {
-                _ = Engine.snap(window: window, id: id, zones: zones, layout: layout, screen: screen, from: start)
+                _ = Engine.snap(window: window, id: id, zones: zones, layout: layout, screen: screen, from: start, offerFill: true)
             }
         }
     }
@@ -124,22 +182,27 @@ final class DragSnap {
         return isWindowDrag
     }
 
-    /// A window snapped into a zone gets its original size back once you start dragging it away (without ⇧).
-    private func restoreSizeIfDraggedOut(to point: CGPoint) {
-        guard !restoredSize, Settings.shared.restoreOnDragOut, let window, let id = window.windowID,
+    /// A window that was in a zone gets its original size back when you drop it outside the zones. This
+    /// waits for the drop: resizing a window while macOS is dragging it ends the drag.
+    private func restoreSizeIfDroppedOutside(at point: CGPoint) {
+        guard Settings.shared.restoreOnDragOut, let window, let id = window.windowID,
               let start = startFrame, let now = window.frame else { return }
         let moved = hypot(now.minX - start.minX, now.minY - start.minY) > 6
         let resized = abs(now.width - start.width) > 2 || abs(now.height - start.height) > 2
-        guard moved || resized else { return }
-        restoredSize = true // decided for this drag, either way
-        guard moved, !resized else { return }
-        _ = Engine.restoreForDrag(window: window, id: id, startFrame: start, pointer: point)
+        guard moved, !resized, travelled >= Self.intentDistance else { return }
+        // Let the app finish its own drag first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            MainActor.assumeIsolated {
+                _ = Engine.restoreForDrag(window: window, id: id, startFrame: start, pointer: point)
+            }
+        }
     }
 
     /// Looks up the window under the mouse-down point, once per drag.
     private func probe() {
         guard !probed else { return }
         probed = true
+        EventTap.shared.listenForEscape(true)
         window = downPoint.flatMap(Self.window(at:))
         startFrame = window?.frame
     }
@@ -250,7 +313,9 @@ final class DragSnap {
     private func reset() {
         downPoint = nil
         probed = false
-        restoredSize = false
+        cancelled = false
+        taken = nil
+        EventTap.shared.listenForEscape(false)
         window = nil
         startFrame = nil
         isWindowDrag = false
