@@ -39,7 +39,7 @@ final class ZonePicker {
         }
         mapView = map
         titleLabel = title
-        let container = makeGlassContainer(content: stack, cornerRadius: 22, behindWindow: true)
+        let container = makeGlassContainer(content: stack, cornerRadius: ZonePicker.radius, behindWindow: true)
 
         let size = container.frame.size
         let frame = CGRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.midY - size.height / 2).rounded(),
@@ -73,6 +73,10 @@ final class ZonePicker {
         }
     }
 
+    /// The panel's corner radius; the zones inside follow it, inset by the padding.
+    static let radius: CGFloat = 30
+    static let padding: CGFloat = 12
+
     /// The picker's content: title, zone map and hint (also used for the README screenshots).
     static func makeContent(layout: Layout, title: String, highlight: Set<Int>,
                             screenSize: CGSize) -> (NSStackView, MiniMapView, NSTextField) {
@@ -83,9 +87,9 @@ final class ZonePicker {
         map.highlight = highlight
 
         let titleField = NSTextField(labelWithString: title)
-        titleField.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleField.font = Glass.font(14, .semibold)
         let hint = NSTextField(labelWithString: "Letter snaps · two letters span · ← → ↑ ↓ move · ⇧ grows · ⇥ layout · 1–9 preset · ↩ fill · esc")
-        hint.font = .systemFont(ofSize: 11)
+        hint.font = Glass.font(11, .medium)
         hint.textColor = .secondaryLabelColor
 
         map.translatesAutoresizingMaskIntoConstraints = false
@@ -95,8 +99,10 @@ final class ZonePicker {
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 12, right: 16)
-        stack.frame = CGRect(origin: .zero, size: stack.fittingSize)
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: padding, bottom: 13, right: padding)
+        // A centred vertical stack sizes to its widest view, without the side insets: add them.
+        let fit = stack.fittingSize
+        stack.frame = CGRect(x: 0, y: 0, width: max(fit.width, width + 2 * padding), height: fit.height)
         return (stack, map, titleField)
     }
 
@@ -222,7 +228,7 @@ final class MiniMapView: NSView {
         if let z = zone(at: convert(event.locationInWindow, from: nil)) { onClick?(z) }
     }
 
-    private func rect(for zone: Zone) -> CGRect { Geometry.pixelRect(unit: zone.rect, in: bounds, gap: 6) }
+    private func rect(for zone: Zone) -> CGRect { Geometry.pixelRect(unit: zone.rect, in: bounds.insetBy(dx: -8, dy: -8), gap: 8) }
 
     private func zone(at p: CGPoint) -> Int? {
         layout?.zones.indices.first { rect(for: layout!.zones[$0]).contains(p) }
@@ -230,27 +236,43 @@ final class MiniMapView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let layout else { return }
-        let accent = NSColor.controlAccentColor
+        let dark = Glass.isDark(self)
+        // Concentric with the panel: its radius less the padding around the map.
+        let radius = ZonePicker.radius - ZonePicker.padding
         for (i, zone) in layout.zones.enumerated() {
             let r = rect(for: zone)
-            let path = NSBezierPath(roundedRect: r, xRadius: 9, yRadius: 9)
-            if highlight.contains(i) {
-                accent.withAlphaComponent(0.85).setFill()
+            let on = highlight.contains(i)
+            let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
+            if on {
+                let accent = Glass.accent
+                NSGradient(starting: accent.blended(withFraction: 0.18, of: .white) ?? accent, ending: accent)?.draw(in: path, angle: -90)
+                NSColor.white.withAlphaComponent(0.35).setStroke()
             } else {
-                NSColor.labelColor.withAlphaComponent(hover == i ? 0.18 : 0.08).setFill()
+                NSColor.labelColor.withAlphaComponent(hover == i ? (dark ? 0.16 : 0.12) : (dark ? 0.08 : 0.06)).setFill()
+                path.fill()
+                NSColor.white.withAlphaComponent(dark ? 0.08 : 0.5).setStroke()
             }
-            path.fill()
-            NSColor.labelColor.withAlphaComponent(0.18).setStroke()
             path.lineWidth = 1
             path.stroke()
 
             guard i < ZonePicker.letters.count else { continue }
-            let on = highlight.contains(i)
-            let cap = CGRect(x: r.midX - 17, y: r.midY - 17, width: 34, height: 34)
-            (on ? NSColor.white.withAlphaComponent(0.25) : NSColor.labelColor.withAlphaComponent(0.1)).setFill()
-            NSBezierPath(roundedRect: cap, xRadius: 8, yRadius: 8).fill()
+            let cap = CGRect(x: (r.midX - 18).rounded(), y: (r.midY - 18).rounded(), width: 36, height: 36)
+            let capPath = NSBezierPath(roundedRect: cap, xRadius: 11, yRadius: 11)
+            if on {
+                NSColor.white.withAlphaComponent(0.24).setFill()
+            } else {
+                (dark ? NSColor.white.withAlphaComponent(0.12) : NSColor.white.withAlphaComponent(0.8)).setFill()
+            }
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(on || dark ? 0.12 : 0.08)
+            shadow.shadowOffset = CGSize(width: 0, height: -1)
+            shadow.shadowBlurRadius = 3
+            shadow.set()
+            capPath.fill()
+            NSGraphicsContext.restoreGraphicsState()
             let letter = NSAttributedString(string: ZonePicker.letters[i], attributes: [
-                .font: NSFont.systemFont(ofSize: 17, weight: .bold),
+                .font: Glass.font(16, .bold, rounded: true),
                 .foregroundColor: on ? NSColor.white : NSColor.labelColor,
             ])
             let ls = letter.size()

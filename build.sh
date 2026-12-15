@@ -23,6 +23,16 @@ APP=build/Wingman.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Wingman"
+# SwiftPM with the Command Line Tools can record the deployment target (14.0) as the SDK the app was
+# built with, and macOS then keeps the app in its pre-Liquid Glass look: square buttons, opaque toolbars.
+# Record the SDK it was really built with.
+SDK_VERSION="$(xcrun --show-sdk-version 2>/dev/null || true)"
+read -r MIN_OS RECORDED_SDK < <(otool -l "$APP/Contents/MacOS/Wingman" |
+  awk '/LC_BUILD_VERSION/ { f = 1 } f && $1 == "minos" { m = $2 } f && $1 == "sdk" { print m, $2; exit }')
+if [ -n "$SDK_VERSION" ] && [ -n "${RECORDED_SDK:-}" ] && [ "$RECORDED_SDK" != "$SDK_VERSION" ]; then
+  vtool -set-build-version macos "$MIN_OS" "$SDK_VERSION" -replace \
+    -output "$APP/Contents/MacOS/Wingman" "$APP/Contents/MacOS/Wingman"
+fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [ ! -f build/AppIcon.icns ] || [ scripts/make-icon.swift -nt build/AppIcon.icns ]; then
   rm -rf build/AppIcon.iconset

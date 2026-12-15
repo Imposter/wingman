@@ -87,7 +87,9 @@ final class LayoutEditor: NSObject {
         view.area = screen.axVisibleFrame.offsetBy(dx: -screen.axFrame.minX, dy: -screen.axFrame.minY)
         view.model = EditorModel(zones: zones)
         view.model.normalize()
-        panel.contentView = view
+        let host = FlippedView(frame: view.frame)
+        view.install(in: host)
+        panel.contentView = host
 
         let toolbar = makeToolbar(name: name, view: view)
         toolbar.frame.origin = CGPoint(x: (view.area.midX - toolbar.frame.width / 2).rounded(), y: view.area.minY + 18)
@@ -151,7 +153,8 @@ final class LayoutEditor: NSObject {
     }
 
     private func makeToolbar(name: String, view: EditorView) -> NSView {
-        makeGlassContainer(content: makeToolbarContent(name: name, view: view), cornerRadius: 16)
+        let content = makeToolbarContent(name: name, view: view)
+        return makeGlassContainer(content: content, cornerRadius: content.frame.height / 2)
     }
 
     /// The toolbar's controls, without the glass (also used for the README screenshots).
@@ -228,7 +231,7 @@ final class LayoutEditor: NSObject {
 // MARK: - Editor view
 
 @MainActor
-final class EditorView: NSView, NSTextFieldDelegate {
+final class EditorView: GlassDrawingView, NSTextFieldDelegate {
     weak var editor: LayoutEditor?
     weak var toolbar: NSView?
     /// The screen's visible frame, in this view's (flipped) coordinates.
@@ -245,7 +248,6 @@ final class EditorView: NSView, NSTextFieldDelegate {
     private var renaming: Int?
     private let gap: CGFloat = 10
 
-    override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -549,127 +551,159 @@ final class EditorView: NSView, NSTextFieldDelegate {
 
     // MARK: Drawing
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.45).setFill()
-        bounds.fill()
+    /// What the pointer is doing, for drawing.
+    private struct Pointer {
+        var overToolbar = false
+        var divider: Divider?
+        var preview: (zone: Int, axis: Divider.Axis, position: CGFloat)?
+        var hovered: Int?
+    }
 
-        let accent = NSColor.controlAccentColor
-        let overToolbar = mouse.map { toolbar?.frame.insetBy(dx: -6, dy: -6).contains($0) ?? false } ?? false
-        let hoveredDivider = drag?.divider ?? (overToolbar ? nil : mouse.flatMap { divider(at: $0) })
-        let preview = drag == nil && hoveredDivider == nil && renaming == nil && !overToolbar
-            ? mouse.flatMap { splitPreview(at: $0) } : nil
-        let hovered = overToolbar ? nil : zoneUnderMouse()
+    private var pointer: Pointer {
+        var p = Pointer()
+        p.overToolbar = mouse.map { toolbar?.frame.insetBy(dx: -6, dy: -6).contains($0) ?? false } ?? false
+        p.divider = drag?.divider ?? (p.overToolbar ? nil : mouse.flatMap { divider(at: $0) })
+        p.preview = drag == nil && p.divider == nil && renaming == nil && !p.overToolbar ? mouse.flatMap { splitPreview(at: $0) } : nil
+        p.hovered = p.overToolbar ? nil : zoneUnderMouse()
+        return p
+    }
 
-        for (i, zone) in model.zones.enumerated() {
+    private static let hintText = "Click to split  ·  ⇧ splits into rows  ·  ⌘ turns off snapping  ·  Drag a line to resize  ·  "
+        + "Double-click a line to merge  ·  R renames, ⌫ deletes the zone under the pointer  ·  Right-click for more  ·  "
+        + "⌘Z undo  ·  ↩ save  ·  Esc cancel"
+
+    /// Capsules of text: the hint at the bottom, and the measurement following the pointer.
+    private func pills(_ p: Pointer) -> [(CGRect, NSAttributedString)] {
+        var result: [(CGRect, NSAttributedString)] = []
+        let hint = pillText(Self.hintText, size: 13)
+        result.append((Glass.chipRect(for: hint, center: CGPoint(x: area.midX, y: area.maxY - 36), height: 36), hint))
+        var follow: String?
+        if let preview = p.preview {
+            let zone = model.zones[preview.zone].rect
+            let (lo, hi) = preview.axis == .vertical ? (zone.minX, zone.maxX) : (zone.minY, zone.maxY)
+            follow = "\(Self.label(preview.position - lo))  |  \(Self.label(hi - preview.position))"
+        } else if let d = p.divider, drag != nil {
+            let points = Int((d.position * length(d.axis)).rounded())
+            follow = "\(Self.label(d.position))  ·  \(points) pt"
+        }
+        if let follow, let mouse {
+            let t = pillText(follow, size: 13)
+            let w = t.size().width + 30
+            result.append((CGRect(x: mouse.x + 16, y: mouse.y + 18, width: w, height: 30).integral, t))
+        }
+        return result
+    }
+
+    /// A frosted plate under each zone's labels.
+    private func plates(_ p: Pointer) -> [(CGRect, [NSAttributedString])] {
+        model.zones.enumerated().compactMap { i, zone in
             let r = rect(zone.rect)
-            let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
-            accent.withAlphaComponent(i == hovered ? 0.3 : 0.18).setFill()
-            path.fill()
-            accent.withAlphaComponent(0.95).setStroke()
-            path.lineWidth = 2
-            path.stroke()
-            drawLabels(zone, number: i + 1, in: r, hovered: i == hovered)
+            let lines = labelLines(zone, number: i + 1, in: r, hovered: i == p.hovered)
+            guard !lines.isEmpty else { return nil }
+            let w = lines.map { $0.size().width }.max()! + 44
+            let h = lines.reduce(0) { $0 + $1.size().height } + CGFloat(lines.count - 1) * 2 + 28
+            guard w < r.width - 12, h < r.height - 12 else { return nil }
+            return (CGRect(x: (r.midX - w / 2).rounded(), y: (r.midY - h / 2).rounded(), width: w.rounded(), height: h.rounded()), lines)
+        }
+    }
+
+    override var glassTiles: [GlassTile] {
+        let p = pointer
+        var tiles = model.zones.enumerated().map { i, zone in
+            GlassTile(rect: rect(zone.rect), tint: i == p.hovered ? Glass.softTint : nil)
+        }
+        tiles += plates(p).map { GlassTile(rect: $0.0, radius: 22, regular: true) }
+        tiles += pills(p).map { GlassTile(rect: $0.0, radius: $0.0.height / 2, regular: true) }
+        return tiles
+    }
+
+    override var dimming: CGFloat { 0.25 }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawGlassIfOffscreen()
+        let p = pointer
+
+        for (box, lines) in plates(p) {
+            var y = box.minY + 14
+            for line in lines {
+                let s = line.size()
+                line.draw(at: CGPoint(x: box.midX - s.width / 2, y: y))
+                y += s.height + 2
+            }
         }
 
-        if let preview {
+        if let preview = p.preview {
             let r = rect(model.zones[preview.zone].rect)
             let line = NSBezierPath()
-            let zone = model.zones[preview.zone].rect
             if preview.axis == .vertical {
                 let x = (area.minX + preview.position * area.width).rounded() + 0.5
-                line.move(to: CGPoint(x: x, y: r.minY + 6))
-                line.line(to: CGPoint(x: x, y: r.maxY - 6))
+                line.move(to: CGPoint(x: x, y: r.minY + 10))
+                line.line(to: CGPoint(x: x, y: r.maxY - 10))
             } else {
                 let y = (area.minY + preview.position * area.height).rounded() + 0.5
-                line.move(to: CGPoint(x: r.minX + 6, y: y))
-                line.line(to: CGPoint(x: r.maxX - 6, y: y))
+                line.move(to: CGPoint(x: r.minX + 10, y: y))
+                line.line(to: CGPoint(x: r.maxX - 10, y: y))
             }
             line.lineWidth = 2
+            line.lineCapStyle = .round
             line.setLineDash([8, 6], count: 2, phase: 0)
-            NSColor.white.withAlphaComponent(0.9).setStroke()
-            line.stroke()
-            let (lo, hi) = preview.axis == .vertical ? (zone.minX, zone.maxX) : (zone.minY, zone.maxY)
-            let text = "\(Self.label(preview.position - lo))  |  \(Self.label(hi - preview.position))"
-            if let mouse { drawPill(text, at: CGPoint(x: mouse.x + 14, y: mouse.y + 18)) }
+            Self.glowing { NSColor.white.setStroke(); line.stroke() }
         }
 
-        if let d = hoveredDivider {
+        if let d = p.divider {
             let path = NSBezierPath()
             if d.axis == .vertical {
                 let x = area.minX + d.position * area.width
-                path.move(to: CGPoint(x: x, y: area.minY + d.range.lowerBound * area.height + gap))
-                path.line(to: CGPoint(x: x, y: area.minY + d.range.upperBound * area.height - gap))
+                path.move(to: CGPoint(x: x, y: area.minY + d.range.lowerBound * area.height + gap + 6))
+                path.line(to: CGPoint(x: x, y: area.minY + d.range.upperBound * area.height - gap - 6))
             } else {
                 let y = area.minY + d.position * area.height
-                path.move(to: CGPoint(x: area.minX + d.range.lowerBound * area.width + gap, y: y))
-                path.line(to: CGPoint(x: area.minX + d.range.upperBound * area.width - gap, y: y))
+                path.move(to: CGPoint(x: area.minX + d.range.lowerBound * area.width + gap + 6, y: y))
+                path.line(to: CGPoint(x: area.minX + d.range.upperBound * area.width - gap - 6, y: y))
             }
-            path.lineWidth = 5
+            path.lineWidth = 6
             path.lineCapStyle = .round
-            NSColor.white.setStroke()
-            path.stroke()
-            if drag != nil, let mouse {
-                let points = Int((d.position * length(d.axis)).rounded())
-                drawPill("\(Self.label(d.position))  ·  \(points) pt", at: CGPoint(x: mouse.x + 14, y: mouse.y + 18))
-            }
+            Self.glowing { Glass.accent.setStroke(); path.stroke() }
         }
 
-        let hint = "Click to split  ·  ⇧ splits into rows  ·  ⌘ turns off snapping  ·  Drag a line to resize  ·  "
-            + "Double-click a line to merge  ·  R renames, ⌫ deletes the zone under the pointer  ·  Right-click for more  ·  "
-            + "⌘Z undo  ·  ↩ save  ·  Esc cancel"
-        drawPill(hint, centeredAt: CGPoint(x: area.midX, y: area.maxY - 34), size: 13)
+        for (box, text) in pills(p) { Glass.drawChipText(text, in: box) }
     }
 
-    private func drawLabels(_ zone: Zone, number: Int, in r: CGRect, hovered: Bool) {
-        let scale = max(0.45, min(1, r.width / 260, r.height / 220))
+    /// Lines over glass get a soft shadow, so they read over light and dark windows alike.
+    private static func glowing(_ body: () -> Void) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        shadow.shadowBlurRadius = 4
+        shadow.set()
+        body()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func labelLines(_ zone: Zone, number: Int, in r: CGRect, hovered: Bool) -> [NSAttributedString] {
+        let scale = max(0.6, min(1, r.width / 300, r.height / 240))
         let number = NSAttributedString(string: "\(number)", attributes: [
-            .font: NSFont.systemFont(ofSize: 54 * scale, weight: .bold),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.92),
+            .font: Glass.font(40 * scale, .bold, rounded: true),
+            .foregroundColor: hovered ? Glass.accent : NSColor.labelColor,
         ])
         let name = NSAttributedString(string: zone.name.isEmpty ? (hovered ? "Press R to name" : "") : zone.name, attributes: [
-            .font: NSFont.systemFont(ofSize: 19 * scale, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(zone.name.isEmpty ? 0.45 : 0.8),
+            .font: Glass.font(16 * scale, .semibold),
+            .foregroundColor: zone.name.isEmpty ? NSColor.tertiaryLabelColor : NSColor.labelColor,
         ])
         let w = zone.rect.width, h = zone.rect.height
         let size = "\(Self.label(w)) × \(h > 1 - EditorModel.eps ? "full height" : Self.label(h))  ·  "
             + "\(Int((w * area.width).rounded())) × \(Int((h * area.height).rounded())) pt"
         let sizeText = NSAttributedString(string: size, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13 * max(scale, 0.8), weight: .regular),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.6),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12 * max(scale, 0.85), weight: .medium),
+            .foregroundColor: NSColor.secondaryLabelColor,
         ])
-        let lines = [number, name, sizeText].filter { $0.length > 0 }
-        let total = lines.reduce(0) { $0 + $1.size().height } + CGFloat(lines.count - 1) * 4
-        var y = r.midY - total / 2
-        for line in lines {
-            let s = line.size()
-            if s.width < r.width - 16 { line.draw(at: CGPoint(x: r.midX - s.width / 2, y: y)) }
-            y += s.height + 4
-        }
-    }
-
-    private func drawPill(_ text: String, at origin: CGPoint) {
-        let s = pillText(text, size: 13)
-        let box = CGRect(x: origin.x, y: origin.y, width: s.size().width + 20, height: s.size().height + 10)
-        drawPillBox(s, box)
-    }
-
-    private func drawPill(_ text: String, centeredAt center: CGPoint, size: CGFloat) {
-        let s = pillText(text, size: size)
-        let w = s.size().width + 28, h = s.size().height + 14
-        drawPillBox(s, CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h))
+        return [number, name, sizeText].filter { $0.length > 0 }
     }
 
     private func pillText(_ text: String, size: CGFloat) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: size, weight: .medium),
-            .foregroundColor: NSColor.white,
+            .font: Glass.font(size, .medium), .foregroundColor: NSColor.labelColor,
         ])
-    }
-
-    private func drawPillBox(_ s: NSAttributedString, _ box: CGRect) {
-        NSColor.black.withAlphaComponent(0.6).setFill()
-        NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
-        s.draw(at: CGPoint(x: box.midX - s.size().width / 2, y: box.midY - s.size().height / 2))
     }
 }
 

@@ -459,12 +459,6 @@ enum Engine {
         return nil
     }
 
-    /// Zones taken by other snapped windows on the window's desktop, plus the ones it's in itself.
-    static func takenZones(window: AXWindow, id: CGWindowID?, frame: CGRect, screen: NSScreen, layout: Layout) -> Set<Int> {
-        let t = Target(window: window, id: id, frame: frame, screen: screen, layout: layout)
-        return occupiedZones(for: t).union(currentZones(t) ?? [])
-    }
-
     private static func occupiedZones(for t: Target) -> Set<Int> {
         windowsInZones(for: t).reduce(into: Set<Int>()) { $0.formUnion($1.1) }
     }

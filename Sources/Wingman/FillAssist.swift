@@ -25,6 +25,7 @@ final class FillAssist {
     private var layout: Layout?
     private var pending: DispatchWorkItem?
 
+    private var appSwitch: NSObjectProtocol?
     var isOpen: Bool { panel != nil }
 
     /// Called after a snap you made. `first` says no other window on that desktop was in a zone before it.
@@ -66,6 +67,13 @@ final class FillAssist {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.setFrame(screen.frame, display: false)
         panel.onKey = { [weak self] event in self?.board?.key(event) }
+        // Switching away (⌘⇥, another screen) finishes, like clicking outside. The panel doesn't activate
+        // Wingman, so another app coming forward doesn't take its key status: watch for that too.
+        panel.onResign = { [weak self] in self?.close() }
+        appSwitch = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
 
         let view = FillBoardView(frame: CGRect(origin: .zero, size: screen.frame.size))
         view.area = screen.axVisibleFrame.offsetBy(dx: -screen.axFrame.minX, dy: -screen.axFrame.minY)
@@ -73,7 +81,9 @@ final class FillAssist {
         view.gap = max(Settings.shared.gap, 10)
         view.assist = self
         view.apply(state)
-        panel.contentView = view
+        let host = FlippedView(frame: view.frame)
+        view.install(in: host)
+        panel.contentView = host
         view.installBar()
 
         panel.alphaValue = 0
@@ -91,19 +101,33 @@ final class FillAssist {
         guard let panel else { return }
         self.panel = nil
         board = nil
+        panel.onResign = nil
+        if let appSwitch { NSWorkspace.shared.notificationCenter.removeObserver(appSwitch) }
+        appSwitch = nil
         guard animated else { panel.orderOut(nil); return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; panel.animator().alphaValue = 0 },
                                              completionHandler: { MainActor.assumeIsolated { panel.orderOut(nil) } })
     }
 
     /// Puts a window into zones (swapping with a window already there), then reads the desktop again.
-    func place(_ item: FillItem, into zones: Set<Int>) {
+    /// Placing an offered window that leaves nothing more to fill closes the board, like Snap Assist.
+    func place(_ item: FillItem, into zones: Set<Int>, offered: Bool = false) {
         guard let layout, let screen, !zones.isEmpty else { return }
         Engine.snap(window: item.window, id: item.id, zones: zones, layout: layout, screen: screen)
         item.window.raise()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated {
+                guard let self, let state = self.refresh() else { return }
+                if offered, state.emptyZones.isEmpty || state.candidates.isEmpty { self.close() }
+            }
         }
+    }
+
+    /// A click on a window already in a zone: finish, with that window in front.
+    func focus(_ item: FillItem) {
+        close()
+        item.window.raise()
+        NSRunningApplication(processIdentifier: item.window.pid)?.activate()
     }
 
     func saveAsPreset() {
@@ -111,11 +135,13 @@ final class FillAssist {
         PresetUI.saveDesktop()
     }
 
-    private func refresh() {
-        guard let layout, let screen, let board else { return }
+    @discardableResult
+    private func refresh() -> FillState? {
+        guard let layout, let screen, let board else { return nil }
         let state = FillState.read(layout: layout, screen: screen)
         board.apply(state)
         loadThumbnails(for: state)
+        return state
     }
 
     private func loadThumbnails(for state: FillState) {
@@ -171,7 +197,7 @@ struct FillState {
 
 // MARK: - Board
 
-final class FillBoardView: NSView {
+final class FillBoardView: GlassDrawingView {
     weak var assist: FillAssist?
     var layout: Layout!
     var area: CGRect = .zero
@@ -205,7 +231,6 @@ final class FillBoardView: NSView {
     }
     private var cards: [Card] = []
 
-    override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -234,15 +259,14 @@ final class FillBoardView: NSView {
         hint.translatesAutoresizingMaskIntoConstraints = false
         hint.widthAnchor.constraint(lessThanOrEqualToConstant: 560).isActive = true
         let save = TextButton("Save as Preset…") { [weak self] in self?.assist?.saveAsPreset() }
-        let done = TextButton("Done", primary: true) { [weak self] in self?.assist?.close() }
-        let stack = NSStackView(views: [hint, save, done])
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 10)
+        let stack = NSStackView(views: [hint, save])
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 20, bottom: 8, right: 8)
         stack.frame.size = stack.fittingSize
         self.hint = hint
         saveButton = save
         barStack = stack
-        let glass = makeGlassContainer(content: stack, cornerRadius: 16)
+        let glass = makeGlassContainer(content: stack, cornerRadius: stack.frame.height / 2)
         addSubview(glass)
         bar = glass
         updateBar()
@@ -251,11 +275,11 @@ final class FillBoardView: NSView {
     private func updateBar() {
         guard let hint, let bar else { return }
         if let a = active, !state.candidates.isEmpty {
-            hint.stringValue = "Click a window to put it in zone \(a + 1) · drag windows between zones · Esc closes"
+            hint.stringValue = "Click a window to put it in zone \(a + 1) · drag windows between zones · click outside to finish"
         } else if state.emptyZones.isEmpty {
-            hint.stringValue = "Every zone is filled · drag windows between zones to rearrange"
+            hint.stringValue = "Every zone is filled · drag windows between zones · click outside to finish"
         } else {
-            hint.stringValue = "No other windows on this desktop · drag windows between zones to rearrange"
+            hint.stringValue = "No other windows on this desktop · drag windows between zones · click outside to finish"
         }
         saveButton?.isEnabled = !state.placed.isEmpty
         guard let stack = barStack else { return }
@@ -285,7 +309,7 @@ final class FillBoardView: NSView {
     private func candidateRects(in zoneRect: CGRect, count: Int) -> [CGRect] {
         guard count > 0 else { return [] }
         let inner = zoneRect.insetBy(dx: 18, dy: 18)
-        let content = CGRect(x: inner.minX, y: inner.minY + 34, width: inner.width, height: inner.height - 34)
+        let content = CGRect(x: inner.minX, y: inner.minY + 48, width: inner.width, height: inner.height - 48)
         let spacing: CGFloat = 12
         var best: (cols: Int, w: CGFloat) = (1, 0)
         for cols in 1...count {
@@ -311,66 +335,74 @@ final class FillBoardView: NSView {
 
     // MARK: Drawing
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.4).setFill()
-        bounds.fill()
-        let accent = NSColor.controlAccentColor
-        cards = []
-        let target = drag.flatMap { d in d.moved ? mouse.flatMap { dropZones(at: $0) } : nil }
+    /// The drop target under a dragged card.
+    private var target: Set<Int>? {
+        drag.flatMap { d in d.moved ? mouse.flatMap { dropZones(at: $0) } : nil }
+    }
 
-        // Empty zones.
+    /// Zone panes: empty ones, then those holding a window. The chosen empty zone is tinted, and the
+    /// zone under a dragged card lights up.
+    override var glassTiles: [GlassTile] {
+        guard layout != nil else { return [] }
+        let target = self.target
+        var tiles: [GlassTile] = []
         for z in state.emptyZones {
+            let tint = target == [z] ? Glass.litTint : (z == active ? Glass.softTint : nil)
+            tiles.append(GlassTile(rect: zoneRect([z]), tint: tint))
+        }
+        for (_, zones) in state.placed {
+            tiles.append(GlassTile(rect: zoneRect(zones), tint: target == zones ? Glass.litTint : nil))
+        }
+        for (rect, _) in headers { tiles.append(GlassTile(rect: rect, radius: rect.height / 2, regular: true)) }
+        return tiles
+    }
+
+    /// A chip at the top of each empty zone, naming it.
+    private var headers: [(CGRect, NSAttributedString)] {
+        state.emptyZones.map { z in
             let r = zoneRect([z])
-            let isActive = z == active
-            let lit = target == [z]
-            let path = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
-            accent.withAlphaComponent(lit ? 0.34 : (isActive ? 0.2 : 0.08)).setFill()
-            path.fill()
-            if !isActive { path.setLineDash([10, 7], count: 2, phase: 0) }
-            accent.withAlphaComponent(isActive || lit ? 1 : 0.6).setStroke()
-            path.lineWidth = isActive || lit ? 3 : 2
-            path.stroke()
-            drawHeader("\(z + 1)  \(layout.zones[z].name.isEmpty ? "Zone \(z + 1)" : layout.zones[z].name)",
-                       sub: isActive ? (state.candidates.isEmpty ? "Empty" : "Choose a window") : "Click to fill this zone next",
-                       in: r)
-            if isActive {
-                let visible = state.candidates.filter { $0.id != drag?.item.id }
-                for (i, rect) in candidateRects(in: r, count: visible.count).enumerated() {
-                    let item = visible[i]
-                    let hovered = drag == nil && (mouse.map { rect.contains($0) } ?? false)
-                    drawCard(item, in: rect, highlight: hovered || (drag == nil && i == selected && mouse == nil))
-                    cards.append(Card(item: item, rect: rect, zones: nil))
-                }
+            let name = layout.zones[z].name.isEmpty ? "Zone \(z + 1)" : layout.zones[z].name
+            let sub = z == active ? (state.candidates.isEmpty ? "Empty" : "Choose a window") : "Click to fill next"
+            let text = Glass.chipText(number: "\(z + 1)", name, size: 14, lit: z == active)
+            let full = NSMutableAttributedString(attributedString: text)
+            full.append(NSAttributedString(string: "   " + sub, attributes: [
+                .font: Glass.font(12, .medium), .foregroundColor: NSColor.secondaryLabelColor]))
+            let chip = Glass.chipRect(for: full, center: CGPoint(x: r.midX, y: r.minY + 34), height: 36, within: r)
+            return (chip, full)
+        }
+    }
+
+    /// A light dim, so the glass and cards stand out from the windows behind.
+    override var dimming: CGFloat { 0.22 }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawGlassIfOffscreen()
+        cards = []
+
+        for (rect, text) in headers { Glass.drawChipText(text, in: rect) }
+
+        if let z = active, state.emptyZones.contains(z) {
+            let visible = state.candidates.filter { $0.id != drag?.item.id }
+            for (i, rect) in candidateRects(in: zoneRect([z]), count: visible.count).enumerated() {
+                let item = visible[i]
+                let hovered = drag == nil && (mouse.map { rect.contains($0) } ?? false)
+                drawCard(item, in: rect, highlight: hovered || (drag == nil && i == selected && mouse == nil))
+                cards.append(Card(item: item, rect: rect, zones: nil))
             }
         }
 
-        // Windows already in zones.
-        for (item, zones) in state.placed {
+        for (item, zones) in state.placed where item.id != drag?.item.id {
             let r = zoneRect(zones)
-            let lit = target == zones
-            let path = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
-            NSColor.white.withAlphaComponent(lit ? 0.16 : 0.06).setFill()
-            path.fill()
-            (lit ? accent : NSColor.white.withAlphaComponent(0.35)).setStroke()
-            path.lineWidth = lit ? 3 : 1.5
-            path.stroke()
-            guard item.id != drag?.item.id else { continue }
             let card = fitted(CGSize(width: 280, height: 220), in: r.insetBy(dx: 24, dy: 24))
             let hovered = drag == nil && (mouse.map { card.contains($0) } ?? false)
             drawCard(item, in: card, highlight: hovered, badge: zones.map { "\($0 + 1)" }.sorted().joined(separator: "+"))
             cards.append(Card(item: item, rect: card, zones: zones))
         }
 
-        // The card being dragged.
+        // The card being dragged, lifted.
         if let drag, drag.moved, let mouse {
             let r = CGRect(origin: CGPoint(x: mouse.x - drag.grab.x, y: mouse.y - drag.grab.y), size: drag.size)
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = NSShadow()
-            shadow.shadowBlurRadius = 18
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.set()
-            drawCard(drag.item, in: r, highlight: true)
-            NSGraphicsContext.restoreGraphicsState()
+            drawCard(drag.item, in: r, highlight: true, lifted: true)
         }
     }
 
@@ -380,42 +412,50 @@ final class FillBoardView: NSView {
         return CGRect(x: (r.midX - s.width / 2).rounded(), y: (r.midY - s.height / 2).rounded(), width: s.width, height: s.height)
     }
 
-    private func drawHeader(_ title: String, sub: String, in r: CGRect) {
-        let t = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(0.95)])
-        let s = NSAttributedString(string: sub, attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.65)])
-        t.draw(at: CGPoint(x: r.minX + 20, y: r.minY + 14))
-        s.draw(at: CGPoint(x: r.minX + 20 + t.size().width + 10, y: r.minY + 16))
-    }
-
-    private func drawCard(_ item: FillItem, in r: CGRect, highlight: Bool, badge: String? = nil) {
-        let path = NSBezierPath(roundedRect: r, xRadius: 12, yRadius: 12)
-        NSColor(white: 0.12, alpha: 0.92).setFill()
+    /// A frosted card: the window's picture (or its shape and app icon), its title and app.
+    private func drawCard(_ item: FillItem, in r: CGRect, highlight: Bool, badge: String? = nil, lifted: Bool = false) {
+        let dark = Glass.isDark(self)
+        let radius = Glass.cardRadius
+        let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(lifted ? 0.4 : (dark ? 0.3 : 0.14))
+        shadow.shadowOffset = CGSize(width: 0, height: lifted ? -14 : -4)
+        shadow.shadowBlurRadius = lifted ? 30 : 12
+        shadow.set()
+        (dark ? NSColor(white: 0.2, alpha: 0.86) : NSColor(white: 0.99, alpha: 0.88)).setFill()
         path.fill()
-        (highlight ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.22)).setStroke()
-        path.lineWidth = highlight ? 3 : 1
-        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+        if highlight {
+            Glass.accent.setStroke()
+            let ring = NSBezierPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), xRadius: radius - 1.5, yRadius: radius - 1.5)
+            ring.lineWidth = 3
+            ring.stroke()
+        } else {
+            NSColor.white.withAlphaComponent(dark ? 0.14 : 0.9).setStroke()
+            let rim = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
+            rim.lineWidth = 1
+            rim.stroke()
+        }
 
-        let titleH: CGFloat = r.height > 110 ? 38 : 22
-        let preview = CGRect(x: r.minX + 10, y: r.minY + 10, width: r.width - 20, height: r.height - 20 - titleH)
+        let titleH: CGFloat = r.height > 110 ? 40 : 22
+        let inset: CGFloat = 10
+        let preview = CGRect(x: r.minX + inset, y: r.minY + inset, width: r.width - 2 * inset, height: r.height - 2 * inset - titleH)
+        let innerRadius = radius - inset
         if let image = thumbnails[item.id] {
             let size = CGSize(width: image.width, height: image.height)
             let fit = fitted(size, in: preview)
             NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(roundedRect: fit, xRadius: 6, yRadius: 6).addClip()
+            NSBezierPath(roundedRect: fit, xRadius: innerRadius, yRadius: innerRadius).addClip()
             NSImage(cgImage: image, size: size).draw(in: fit, from: .zero, operation: .sourceOver, fraction: 1,
                                                     respectFlipped: true, hints: nil)
             NSGraphicsContext.restoreGraphicsState()
         } else {
             // The window's shape, with its app's icon.
             let shape = fitted(item.frame.size, in: preview.insetBy(dx: 6, dy: 4))
-            let sp = NSBezierPath(roundedRect: shape, xRadius: 6, yRadius: 6)
-            NSColor.white.withAlphaComponent(0.07).setFill()
+            let sp = NSBezierPath(roundedRect: shape, xRadius: innerRadius, yRadius: innerRadius)
+            NSColor.labelColor.withAlphaComponent(dark ? 0.07 : 0.05).setFill()
             sp.fill()
-            NSColor.white.withAlphaComponent(0.18).setStroke()
-            sp.lineWidth = 1
-            sp.stroke()
             let side = min(64, shape.width * 0.6, shape.height * 0.7)
             let ir = CGRect(x: shape.midX - side / 2, y: shape.midY - side / 2, width: side, height: side)
             item.icon.draw(in: ir, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
@@ -424,22 +464,22 @@ final class FillBoardView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         style.alignment = .center
-        let titleRect = CGRect(x: r.minX + 8, y: r.maxY - titleH - 4, width: r.width - 16, height: 18)
+        let titleRect = CGRect(x: r.minX + 10, y: r.maxY - titleH - 4, width: r.width - 20, height: 18)
         NSAttributedString(string: item.title, attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: style,
+            .font: Glass.font(12.5, .semibold), .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
         ]).draw(in: titleRect)
         if titleH > 22 {
             NSAttributedString(string: item.appName, attributes: [
-                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white.withAlphaComponent(0.6), .paragraphStyle: style,
-            ]).draw(in: titleRect.offsetBy(dx: 0, dy: 16))
+                .font: Glass.font(11, .medium), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+            ]).draw(in: titleRect.offsetBy(dx: 0, dy: 17))
         }
         if let badge {
             let b = NSAttributedString(string: badge, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: NSColor.white])
+                .font: Glass.font(12, .bold, rounded: true), .foregroundColor: NSColor.white])
             let s = b.size()
-            let br = CGRect(x: r.minX + 8, y: r.minY + 8, width: max(20, s.width + 12), height: 20)
-            NSColor.controlAccentColor.setFill()
-            NSBezierPath(roundedRect: br, xRadius: 10, yRadius: 10).fill()
+            let br = CGRect(x: r.minX + 10, y: r.minY + 10, width: max(22, s.width + 14), height: 22)
+            Glass.accent.setFill()
+            NSBezierPath(roundedRect: br, xRadius: 11, yRadius: 11).fill()
             b.draw(at: CGPoint(x: br.midX - s.width / 2, y: br.midY - s.height / 2))
         }
     }
@@ -460,6 +500,10 @@ final class FillBoardView: NSView {
         } else if let z = zone(at: p), state.emptyZones.contains(z) {
             active = z
             updateBar()
+        } else if !(bar?.frame.contains(p) ?? false) {
+            // Anywhere else (a window's zone, outside the zones): done, like clicking away from FancyZones.
+            assist?.close()
+            return
         }
         needsDisplay = true
     }
@@ -485,9 +529,11 @@ final class FillBoardView: NSView {
         guard let d = drag else { return }
         if d.moved {
             guard let zones = dropZones(at: p), zones != d.from else { return }
-            assist?.place(d.item, into: zones)
+            assist?.place(d.item, into: zones, offered: d.from == nil)
         } else if d.from == nil, let a = active {
-            assist?.place(d.item, into: [a]) // a click on an offered window
+            assist?.place(d.item, into: [a], offered: true) // a click on an offered window
+        } else if d.from != nil {
+            assist?.focus(d.item) // a click on a window already in a zone
         }
     }
 
@@ -498,7 +544,7 @@ final class FillBoardView: NSView {
         case 53: assist?.close()                                         // Esc
         case 36, 76:                                                     // ↩
             if let a = active, state.candidates.indices.contains(selected) {
-                assist?.place(state.candidates[selected], into: [a])
+                assist?.place(state.candidates[selected], into: [a], offered: true)
             } else {
                 assist?.close()
             }

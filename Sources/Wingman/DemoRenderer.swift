@@ -21,6 +21,7 @@ enum DemoRenderer {
 
     static func runIfRequested() -> Bool {
         guard let path = ProcessInfo.processInfo.environment["WINGMAN_RENDER_DEMO"] else { return false }
+        Glass.drawn = true
         let dir = URL(fileURLWithPath: path, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for scene in Scene.allCases {
@@ -97,7 +98,7 @@ enum DemoRenderer {
         defer { host.orderOut(nil) }
         let r = CGRect(x: (visible.midX - stack.frame.width / 2).rounded(), y: (visible.midY - stack.frame.height / 2).rounded(),
                        width: stack.frame.width, height: stack.frame.height)
-        drawGlass(in: r, radius: 22, ctx: ctx, dark: dark)
+        drawGlass(in: r, radius: ZonePicker.radius, ctx: ctx, dark: dark)
         if let image = snapshot(stack, appearance: appearance) { drawImage(image, in: r, ctx: ctx) }
     }
 
@@ -126,7 +127,7 @@ enum DemoRenderer {
         view.demoSetMouse(mouse)
         draw(view)
 
-        drawGlass(in: bar, radius: 16, ctx: ctx, dark: dark)
+        drawGlass(in: bar, radius: bar.height / 2, ctx: ctx, dark: dark)
         if let image = snapshot(toolbar, appearance: appearance) { drawImage(image, in: bar, ctx: ctx) }
         drawPointer(at: mouse, crosshair: true)
     }
@@ -375,42 +376,7 @@ enum DemoRenderer {
     }
 
     private static func drawGlass(in r: CGRect, radius: CGFloat, ctx: CGContext, dark: Bool) {
-        let path = CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 6), blur: 26, color: NSColor.black.withAlphaComponent(0.32).cgColor)
-        ctx.addPath(path)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.2).cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        if let backdrop = ctx.makeImage() {
-            let px = CGRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale)
-            let pad: CGFloat = 60
-            if let crop = backdrop.cropping(to: px.insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: backdrop.width, height: backdrop.height))) {
-                let ci = CIImage(cgImage: crop).clampedToExtent().applyingGaussianBlur(sigma: 18)
-                    .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.5])
-                    .cropped(to: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
-                let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
-                if let blurred = context.createCGImage(ci, from: ci.extent) {
-                    ctx.saveGState()
-                    ctx.addPath(path)
-                    ctx.clip()
-                    let origin = CGPoint(x: max(px.minX - pad, 0) / scale, y: max(px.minY - pad, 0) / scale)
-                    drawImage(blurred, in: CGRect(origin: origin, size: CGSize(width: CGFloat(crop.width) / scale, height: CGFloat(crop.height) / scale)), ctx: ctx)
-                    ctx.restoreGState()
-                }
-            }
-        }
-        ctx.saveGState()
-        ctx.addPath(path)
-        ctx.clip()
-        ctx.setFillColor(dark ? NSColor(white: 0.12, alpha: 0.6).cgColor : NSColor(white: 1, alpha: 0.62).cgColor)
-        ctx.fill(r)
-        ctx.restoreGState()
-        ctx.addPath(CGPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius - 0.5, cornerHeight: radius - 0.5, transform: nil))
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(dark ? 0.16 : 0.7).cgColor)
-        ctx.setLineWidth(1)
-        ctx.strokePath()
+        Glass.drawTile(GlassTile(rect: r, radius: radius, regular: true), dark: dark)
     }
 }
 

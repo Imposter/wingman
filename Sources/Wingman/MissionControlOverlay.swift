@@ -484,19 +484,21 @@ private final class OverlayHost {
             screenZoneLayers.forEach { $0.removeFromSuperlayer() }
             screenZoneLayers = rects.map { _ in
                 let l = CALayer()
-                l.cornerRadius = 14
+                l.cornerRadius = Glass.zoneRadius
+                l.cornerCurve = .continuous
                 content.insertSublayer(l, at: 0)
                 return l
             }
         }
-        let accent = NSColor.controlAccentColor
+        let accent = Glass.accent
         for (i, r) in rects.enumerated() {
             let l = screenZoneLayers[i]
             l.frame = r.offsetBy(dx: -origin.x, dy: -origin.y)
             let on = hovered == i
-            l.backgroundColor = accent.withAlphaComponent(on ? 0.32 : 0.08).cgColor
-            l.borderColor = accent.withAlphaComponent(on ? 1 : 0.55).cgColor
-            l.borderWidth = on ? 3 : 2
+            // Frosted panes with a bright rim; the one under the pointer takes the accent colour.
+            l.backgroundColor = (on ? accent.withAlphaComponent(0.4) : NSColor.white.withAlphaComponent(0.1)).cgColor
+            l.borderColor = NSColor.white.withAlphaComponent(on ? 0.85 : 0.4).cgColor
+            l.borderWidth = on ? 2 : 1
         }
     }
 
@@ -561,7 +563,10 @@ private final class ThumbLayers {
 
     init(parent: CALayer) {
         parent.addSublayer(container)
-        pill.cornerRadius = 9
+        pill.cornerRadius = 10
+        pill.cornerCurve = .continuous
+        pill.borderWidth = 0.5
+        pill.borderColor = NSColor.white.withAlphaComponent(0.3).cgColor
         text.fontSize = 11
         text.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         text.foregroundColor = NSColor.white.cgColor
@@ -579,7 +584,8 @@ private final class ThumbLayers {
             zones.forEach { $0.removeFromSuperlayer() }
             zones = rects.map { _ in
                 let l = CALayer()
-                l.cornerRadius = 3
+                l.cornerRadius = 5
+                l.cornerCurve = .continuous
                 l.borderWidth = 1
                 container.insertSublayer(l, below: pill)
                 return l
@@ -587,14 +593,15 @@ private final class ThumbLayers {
             layoutID = key
             text.string = Self.label(t)
         }
-        let accent = NSColor.controlAccentColor
+        let accent = Glass.accent
         let thumbHovered = hoveredZone != nil
         for (i, r) in rects.enumerated() {
             let l = zones[i]
             l.frame = r.offsetBy(dx: -origin.x, dy: -origin.y)
             let on = hoveredZone == i
-            l.backgroundColor = accent.withAlphaComponent(on ? 0.62 : (thumbHovered ? 0.2 : 0.1)).cgColor
-            l.borderColor = NSColor.white.withAlphaComponent(on ? 0.95 : 0.5).cgColor
+            l.backgroundColor = (on ? accent.withAlphaComponent(0.6)
+                : NSColor.white.withAlphaComponent(thumbHovered ? 0.22 : 0.12)).cgColor
+            l.borderColor = NSColor.white.withAlphaComponent(on ? 0.95 : 0.45).cgColor
             l.borderWidth = on ? 2 : 1
         }
 
@@ -603,10 +610,10 @@ private final class ThumbLayers {
         let label = NSAttributedString(string: Self.label(t), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)])
         let size = label.size()
         let frame = t.frame.offsetBy(dx: -origin.x, dy: -origin.y)
-        pill.frame = CGRect(x: (frame.midX - size.width / 2 - 9).rounded(), y: frame.maxY + 4,
-                            width: (size.width + 18).rounded(), height: 18)
-        text.frame = CGRect(x: 0, y: (18 - size.height) / 2, width: pill.frame.width, height: size.height + 1)
-        pill.backgroundColor = (thumbHovered ? accent : NSColor.black.withAlphaComponent(0.55)).cgColor
+        pill.frame = CGRect(x: (frame.midX - size.width / 2 - 10).rounded(), y: frame.maxY + 5,
+                            width: (size.width + 20).rounded(), height: 20)
+        text.frame = CGRect(x: 0, y: (20 - size.height) / 2, width: pill.frame.width, height: size.height + 1)
+        pill.backgroundColor = (thumbHovered ? accent.withAlphaComponent(0.9) : NSColor.white.withAlphaComponent(0.16)).cgColor
         pill.opacity = anyHover && !thumbHovered ? 0.6 : 1
     }
 }

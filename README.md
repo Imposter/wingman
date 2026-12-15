@@ -49,7 +49,7 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 <td width="50%" valign="top">
 
 ### 🖱️ Drag to zone
-- **Hold <kbd>⇧</kbd> while dragging** and the zones fade in. Or set zones to show on **every drag** in Settings, and hold <kbd>⇧</kbd> to move a window freely instead. Then zones wait until you clearly mean it: the window has moved a good way and is heading for an empty zone or a screen edge (or the menu bar), or has gone a long way. Nudging a window aside doesn't bring them up
+- **Hold <kbd>⇧</kbd> while dragging** and the zones fade in. Or set zones to show on **every drag** in Settings, and hold <kbd>⇧</kbd> to move a window freely instead. Then zones wait until the pointer leaves the window's own zone for another one, so moving a window around inside its zone, or nudging it aside, doesn't bring them up
 - <kbd>⇧</kbd><kbd>⌥</kbd> spans from one zone to another
 - **Hold still over a zone** and it splits in half: drop into the top or bottom (or left or right) half. A window that filled that zone moves into the other half
 - **Hold still on the line between two zones** and they merge into one
@@ -180,7 +180,8 @@ Snap the first window on a desktop and Wingman offers the others, like Windows' 
 - **Click a window** to put it in the highlighted zone; the next empty zone lights up
 - **Drag a window** into any zone, or **drag placed windows between zones** to move or swap them. Windows move as you go
 - Click an empty zone (or press <kbd>⇥</kbd> or its number) to fill it next · <kbd>←</kbd><kbd>→</kbd> and <kbd>↩</kbd> pick from the keyboard
-- **Save as Preset…** keeps the arrangement for next time · <kbd>Esc</kbd> or **Done** closes
+- It closes by itself once every zone is filled or there's nothing left to offer, like FancyZones and Snap Assist. **Click outside** (or on a window already in a zone, to bring it forward), switch away or press <kbd>Esc</kbd> to finish sooner
+- **Save as Preset…** keeps the arrangement for next time
 - Open it any time with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>F</kbd>. In **Settings → General** choose whether it appears after the first snap on a desktop (the default), after every snap, or never
 - Cards show the app's icon and the window's shape. Turn on window pictures in Settings if you like; they need Screen Recording permission, which macOS asks you to confirm every month
 

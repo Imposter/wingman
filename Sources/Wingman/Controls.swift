@@ -44,9 +44,11 @@ class HoverControl: NSView {
     }
 
     func drawBackground() {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
+        // Capsules, like the system's glass toolbars.
+        let r = bounds.insetBy(dx: 1, dy: 1)
+        let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
         if isOn {
-            NSColor.controlAccentColor.setFill()
+            Glass.accent.setFill()
             path.fill()
         } else if isEnabled && (pressed || hovering) {
             NSColor.labelColor.withAlphaComponent(pressed ? 0.16 : 0.09).setFill()
@@ -93,10 +95,10 @@ final class TextButton: HoverControl {
         label.font = .systemFont(ofSize: 13, weight: primary ? .semibold : .medium)
         // A text field needs a few points beyond its text's width, or it clips the last letter.
         let textWidth = ceil(label.fittingSize.width) + 6
-        let width = textWidth + 22
-        super.init(size: CGSize(width: width, height: 30))
+        let width = textWidth + 28
+        super.init(size: CGSize(width: width, height: 32))
         self.onPress = onPress
-        label.frame = CGRect(x: 11, y: (30 - label.fittingSize.height) / 2, width: textWidth, height: label.fittingSize.height)
+        label.frame = CGRect(x: 14, y: (32 - label.fittingSize.height) / 2, width: textWidth, height: label.fittingSize.height)
         label.alignment = .center
         addSubview(label)
         stateChanged()
@@ -110,9 +112,11 @@ final class TextButton: HoverControl {
 
     override func draw(_ dirtyRect: NSRect) {
         if primary {
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
-            NSColor.controlAccentColor.withAlphaComponent(hovering || pressed ? 0.85 : 1).setFill()
-            path.fill()
+            let r = bounds.insetBy(dx: 1, dy: 1)
+            let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+            let accent = Glass.accent.withAlphaComponent(isEnabled ? (pressed ? 0.8 : 1) : 0.4)
+            NSGradient(starting: accent.blended(withFraction: hovering ? 0.25 : 0.15, of: .white) ?? accent, ending: accent)?
+                .draw(in: path, angle: -90)
         } else {
             drawBackground()
         }

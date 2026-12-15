@@ -25,7 +25,9 @@ final class ZoneOverlay {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        panel.contentView = view
+        let host = FlippedView(frame: CGRect(origin: .zero, size: frame.size))
+        view.install(in: host)
+        panel.contentView = host
         panel.alphaValue = 0
     }
 
@@ -106,7 +108,7 @@ struct ZoneSplit: Equatable {
     var names: [String] { sideBySide ? ["Left half", "Right half"] : ["Top half", "Bottom half"] }
 }
 
-final class ZoneView: NSView {
+final class ZoneView: GlassDrawingView {
     var layout: Layout?
     var highlight: Set<Int> = []
     var split: ZoneSplit?
@@ -114,96 +116,62 @@ final class ZoneView: NSView {
     var gap: CGFloat = 8
     var title: String?
 
-    override var isFlipped: Bool { true }
+    /// A pane of glass and the label on it.
+    private struct Pane {
+        var tile: GlassTile
+        var label: NSAttributedString?
+    }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let layout else { return }
-        let accent = NSColor.controlAccentColor
+    private func zoneRect(_ unit: CGRect) -> CGRect {
+        Geometry.pixelRect(unit: unit, in: bounds, gap: max(gap, 8))
+    }
+
+    private var panes: [Pane] {
+        guard let layout else { return [] }
+        var result: [Pane] = []
         for (i, zone) in layout.zones.enumerated() {
             if let split, split.zone == i {
-                drawSplit(split, of: zone, number: i + 1, accent: accent)
+                for (h, unit) in split.halves(of: zone.rect).enumerated() {
+                    let on = h == split.active
+                    result.append(Pane(tile: GlassTile(rect: zoneRect(unit), tint: on ? Glass.litTint : nil),
+                                       label: Glass.chipText(number: "\(i + 1)", split.names[h], lit: on)))
+                }
                 continue
             }
             if merge?.contains(i) == true { continue }
-            let r = Geometry.pixelRect(unit: zone.rect, in: bounds, gap: max(gap, 6))
             let on = highlight.contains(i)
-            let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
-            accent.withAlphaComponent(on ? 0.36 : 0.12).setFill()
-            path.fill()
-            accent.withAlphaComponent(on ? 1 : 0.7).setStroke()
-            path.lineWidth = on ? 3 : 2
-            path.stroke()
-
-            let number = NSAttributedString(string: "\(i + 1)", attributes: [
-                .font: NSFont.systemFont(ofSize: min(72, r.height / 4), weight: .bold),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.92),
-            ])
-            let name = NSAttributedString(string: zone.name, attributes: [
-                .font: NSFont.systemFont(ofSize: 15, weight: .medium),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.8),
-            ])
-            let ns = number.size(), nm = name.size()
-            let top = r.midY - (ns.height + nm.height) / 2
-            Self.shadowed { number.draw(at: CGPoint(x: r.midX - ns.width / 2, y: top)) }
-            Self.shadowed { name.draw(at: CGPoint(x: r.midX - nm.width / 2, y: top + ns.height)) }
+            result.append(Pane(tile: GlassTile(rect: zoneRect(zone.rect), tint: on ? Glass.litTint : nil),
+                               label: Glass.chipText(number: "\(i + 1)", zone.name, lit: on)))
         }
-        if let merge { drawMerge(merge, of: layout, accent: accent) }
+        if let merge {
+            let unit = merge.map { layout.zones[$0].rect }.reduce(CGRect.null) { $0.union($1) }
+            result.append(Pane(tile: GlassTile(rect: zoneRect(unit), tint: Glass.litTint),
+                               label: Glass.chipText(number: nil, "Merge " + merge.map { "\($0 + 1)" }.joined(separator: " + "))))
+        }
+        return result
+    }
 
+    /// Chips for the labels, and the title's at the top.
+    private var chips: [(GlassTile, NSAttributedString)] {
+        var result: [(GlassTile, NSAttributedString)] = []
+        for pane in panes {
+            guard let label = pane.label else { continue }
+            let r = pane.tile.rect
+            result.append((GlassTile(rect: Glass.chipRect(for: label, center: CGPoint(x: r.midX, y: r.midY), within: r),
+                                     radius: Glass.chipHeight / 2, regular: true), label))
+        }
         if let title, !title.isEmpty {
-            let label = NSAttributedString(string: title, attributes: [
-                .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white,
-            ])
-            let size = label.size()
-            let pill = CGRect(x: bounds.midX - size.width / 2 - 16, y: 18, width: size.width + 32, height: size.height + 14)
-            NSColor.black.withAlphaComponent(0.6).setFill()
-            NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
-            label.draw(at: CGPoint(x: pill.minX + 16, y: pill.minY + 7))
+            let label = Glass.chipText(number: nil, title, size: 14)
+            result.append((GlassTile(rect: Glass.chipRect(for: label, center: CGPoint(x: bounds.midX, y: 44), height: 36),
+                                     radius: 18, regular: true), label))
         }
+        return result
     }
 
-    private func drawMerge(_ zones: [Int], of layout: Layout, accent: NSColor) {
-        let unit = zones.map { layout.zones[$0].rect }.reduce(CGRect.null) { $0.union($1) }
-        let r = Geometry.pixelRect(unit: unit, in: bounds, gap: max(gap, 6))
-        let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
-        accent.withAlphaComponent(0.36).setFill()
-        path.fill()
-        accent.setStroke()
-        path.lineWidth = 3
-        path.stroke()
-        let label = NSAttributedString(string: "Merge " + zones.map { "\($0 + 1)" }.joined(separator: " + "), attributes: [
-            .font: NSFont.systemFont(ofSize: min(22, max(13, r.height / 12)), weight: .semibold),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.95),
-        ])
-        let s = label.size()
-        Self.shadowed { label.draw(at: CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)) }
-    }
+    override var glassTiles: [GlassTile] { panes.map(\.tile) + chips.map(\.0) }
 
-    private func drawSplit(_ split: ZoneSplit, of zone: Zone, number: Int, accent: NSColor) {
-        for (h, unit) in split.halves(of: zone.rect).enumerated() {
-            let r = Geometry.pixelRect(unit: unit, in: bounds, gap: max(gap, 6))
-            let on = h == split.active
-            let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
-            accent.withAlphaComponent(on ? 0.36 : 0.08).setFill()
-            path.fill()
-            accent.withAlphaComponent(on ? 1 : 0.55).setStroke()
-            path.lineWidth = on ? 3 : 2
-            path.stroke()
-            let label = NSAttributedString(string: "\(number)  ·  \(split.names[h])", attributes: [
-                .font: NSFont.systemFont(ofSize: min(22, max(13, r.height / 12)), weight: .semibold),
-                .foregroundColor: NSColor.white.withAlphaComponent(on ? 0.95 : 0.6),
-            ])
-            let s = label.size()
-            Self.shadowed { label.draw(at: CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)) }
-        }
-    }
-
-    static func shadowed(_ body: () -> Void) {
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-        shadow.shadowBlurRadius = 6
-        shadow.set()
-        body()
-        NSGraphicsContext.restoreGraphicsState()
+    override func draw(_ dirtyRect: NSRect) {
+        drawGlassIfOffscreen()
+        for (tile, label) in chips { Glass.drawChipText(label, in: tile.rect) }
     }
 }

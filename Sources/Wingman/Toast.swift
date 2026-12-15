@@ -22,7 +22,8 @@ enum Toast {
             let iv = NSImageView(image: NSImage(cgImage: image, size: CGSize(width: w, height: h)))
             iv.imageScaling = .scaleProportionallyUpOrDown
             iv.wantsLayer = true
-            iv.layer?.cornerRadius = 5
+            iv.layer?.cornerRadius = 10
+            iv.layer?.cornerCurve = .continuous
             iv.layer?.masksToBounds = true
             iv.translatesAutoresizingMaskIntoConstraints = false
             iv.widthAnchor.constraint(equalToConstant: w).isActive = true
@@ -51,10 +52,12 @@ enum Toast {
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 16)
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: image == nil ? 20 : 10, bottom: 10, right: 20)
         stack.frame = CGRect(origin: .zero, size: stack.fittingSize)
 
-        let container = makeGlassContainer(content: stack, cornerRadius: 16, behindWindow: true)
+        // A capsule, or for a picture, corners concentric with the picture's (its radius plus the inset).
+        let radius = image == nil ? stack.frame.height / 2 : 20
+        let container = makeGlassContainer(content: stack, cornerRadius: radius, behindWindow: true)
         let size = container.frame.size
         let click = ClickView(frame: CGRect(origin: .zero, size: size))
         click.onClick = { onClick?(); dismiss() }

@@ -36,15 +36,10 @@ final class DragSnap {
         case split(Int)
         case merge(Int, Int)
     }
-    /// How far (in points) a window has to travel before zones show on their own, or before a dropped
-    /// window gets its original size back: nudging a window aside to see under it does neither.
+    /// How far (in points) a window has to travel before a dropped window gets its original size back: nudging a window aside to see under it does neither.
     private static let intentDistance: CGFloat = 120
-    /// Past this, zones show on their own wherever the pointer is.
-    private static let longDistance: CGFloat = 400
-    /// How close to a screen edge counts as heading for it.
-    private static let edgeBand: CGFloat = 80
-    /// Zones already holding a window when this drag started, per screen.
-    private var taken: (screen: NSScreen, zones: Set<Int>)?
+    /// The window's own zones, per screen: zones show on their own once the pointer leaves them.
+    private var home: (screen: NSScreen, zones: Set<Int>)?
     private static let dwellTime: TimeInterval = 0.6
     private static let dwellRadius: CGFloat = 24
 
@@ -83,34 +78,33 @@ final class DragSnap {
         }
     }
 
-    /// Held ⇧ asks for zones straight away. Zones that show on their own wait until the window has gone
-    /// some way and the pointer is over an empty zone or near a screen edge, or has gone a long way.
+    /// Held ⇧ asks for zones straight away. Zones that show on their own wait until the pointer leaves the
+    /// window's own zone for another one, so moving a window around inside its zone (or nudging a free
+    /// window aside) never brings them up.
     private func meantToMove(_ flags: CGEventFlags, at point: CGPoint) -> Bool {
         if flags.contains(.maskShift) { return true }
-        let distance = travelled
-        if distance >= Self.longDistance { return true }
-        guard distance >= Self.intentDistance,
-              let screen = NSScreen.best(for: CGRect(origin: point, size: CGSize(width: 1, height: 1))) else { return false }
-        // Near the left, right or bottom edge, or up against the menu bar: title bars sit close to the
-        // top already, so the top only counts once the pointer reaches it.
-        let frame = screen.axFrame
-        let b = Self.edgeBand
-        if point.x - frame.minX < b || frame.maxX - point.x < b || frame.maxY - point.y < b
-            || point.y <= screen.axVisibleFrame.minY + 2 {
-            return true
-        }
+        guard let screen = NSScreen.best(for: CGRect(origin: point, size: CGSize(width: 1, height: 1))) else { return false }
         let layout = Settings.shared.layout(for: screen)
-        let unit = Geometry.unitRect(of: CGRect(origin: point, size: .zero), in: screen.axVisibleFrame).origin
-        guard let zone = layout.zones.indices.first(where: { layout.zones[$0].rect.contains(unit) }) else { return false }
-        return !takenZones(on: screen, layout: layout).contains(zone)
+        guard let zone = Self.zone(at: point, on: screen, layout: layout) else { return false }
+        return !homeZones(on: screen, layout: layout).contains(zone)
     }
 
-    private func takenZones(on screen: NSScreen, layout: Layout) -> Set<Int> {
-        if let taken, taken.screen === screen { return taken.zones }
-        guard let window, let start = startFrame else { return [] }
-        let zones = Engine.takenZones(window: window, id: window.windowID, frame: start, screen: screen, layout: layout)
-        taken = (screen, zones)
+    /// The zones the window is in, and the one the drag started in (all a free window has).
+    private func homeZones(on screen: NSScreen, layout: Layout) -> Set<Int> {
+        if let home, home.screen === screen { return home.zones }
+        var zones: Set<Int> = []
+        if let window, let start = startFrame {
+            let t = Engine.Target(window: window, id: window.windowID, frame: start, screen: screen, layout: layout)
+            zones = Engine.currentZones(t) ?? []
+        }
+        if let down = downPoint, let z = Self.zone(at: down, on: screen, layout: layout) { zones.insert(z) }
+        home = (screen, zones)
         return zones
+    }
+
+    private static func zone(at point: CGPoint, on screen: NSScreen, layout: Layout) -> Int? {
+        let unit = Geometry.unitRect(of: CGRect(origin: point, size: .zero), in: screen.axVisibleFrame).origin
+        return layout.zones.indices.first { layout.zones[$0].rect.contains(unit) }
     }
 
     private var travelled: CGFloat { downPoint.map { lastPoint.distance(to: $0) } ?? 0 }
@@ -314,7 +308,7 @@ final class DragSnap {
         downPoint = nil
         probed = false
         cancelled = false
-        taken = nil
+        home = nil
         EventTap.shared.listenForEscape(false)
         window = nil
         startFrame = nil
