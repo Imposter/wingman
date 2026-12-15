@@ -1,5 +1,8 @@
 import AppKit
 
+// NSGlassEffectView ships in the macOS 26 SDK (Swift 6.2); older SDKs build with the classic theme only.
+#if compiler(>=6.2)
+
 /// macOS 26 and later: the system's Liquid Glass, following Apple's "Adopting Liquid Glass" guidance:
 /// - Zones are clear glass (or regular, "frosted", in Settings), rendered together in a glass container.
 /// - Labels never get glass of their own (no glass on glass). They sit on a dark dimming layer, which Apple
@@ -156,3 +159,4 @@ final class GlassPaneView: NSView {
         glass.frame = bounds
     }
 }
+#endif

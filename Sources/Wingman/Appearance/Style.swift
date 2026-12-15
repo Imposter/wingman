@@ -8,9 +8,11 @@ enum Style {
     /// materials, so views draw the theme's stand-in by hand then.
     static var offscreen = false
 
-    /// Whether this Mac has Liquid Glass (macOS 26 and later).
+    /// Whether this Mac has Liquid Glass (macOS 26 and later), and this build its SDK.
     static var liquidGlassAvailable: Bool {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) { return true }
+        #endif
         return false
     }
 
@@ -19,7 +21,9 @@ enum Style {
 
     /// The theme in use: your choice in Settings, or for Automatic, the one that matches this macOS.
     static var theme: Theme {
+        #if compiler(>=6.2)
         if usesLiquidGlass, #available(macOS 26.0, *) { return LiquidGlassTheme() }
+        #endif
         return ClassicTheme()
     }
 
