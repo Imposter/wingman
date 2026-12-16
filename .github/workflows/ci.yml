@@ -20,9 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-26: current SDK (Liquid Glass).
-        # macos-15: older SDK, checks the fallback code paths still compile.
-        runner: [macos-26, macos-15]
+        # macos-26-intel: current SDK (Liquid Glass). The arm64 macos-26 runners are often short of capacity,
+        # and jobs waiting for one are cancelled after 15 minutes; the Intel image has the same macOS and Xcode.
+        # macos-15 (arm64): older SDK, checks the fallback code paths still compile.
+        # Between them, the launch test runs on both architectures.
+        runner: [macos-26-intel, macos-15]
     steps:
       - uses: actions/checkout@v7
 
@@ -53,11 +55,11 @@ jobs:
           pkill -x Wingman
 
       - name: Package
-        if: matrix.runner == 'macos-26'
+        if: matrix.runner == 'macos-26-intel'
         run: scripts/package.sh "0.0.0-ci.${{ github.run_number }}"
 
       - name: Upload build
-        if: matrix.runner == 'macos-26'
+        if: matrix.runner == 'macos-26-intel'
         uses: actions/upload-artifact@v7
         with:
           name: Wingman-ci-${{ github.run_number }}
