@@ -398,11 +398,14 @@ enum Engine {
         let trade = swap && Settings.shared.swapOnSnap ? swapPlan(for: t, into: zones, origin: origin) : nil
         let actual = apply(t, target, zones: zones)
         if let trade {
-            trace("swapped with the window in zones \(trade.occupant.zones.map { $0 + 1 }.sorted())")
-            if let to = trade.zones {
+            let from = trade.occupant.zones.map { "\($0 + 1)" }.sorted().joined(separator: "+")
+            switch trade.destination {
+            case .zones(let to):
+                trace("moved the window in zones \(from) to zones \(to.map { $0 + 1 }.sorted())")
                 snap(trade.occupant.target, zones: to, swap: false)
-            } else if let rect = trade.rect {
-                apply(trade.occupant.target, rect, zones: nil)
+            case .minimize:
+                trace("minimized the window in zones \(from): no free zone for it")
+                minimizeDisplaced(trade.occupant.target)
             }
         }
         if offer { FillAssist.shared.offer(layout: t.layout, screen: t.screen, first: first) }
@@ -423,9 +426,18 @@ enum Engine {
         let zones: Set<Int>
     }
 
+    /// Where a displaced window goes.
+    private enum Destination {
+        case zones(Set<Int>)
+        /// Nowhere left on the desktop: out of the way, into the Dock.
+        case minimize
+    }
+
     /// When a window is snapped into zones another window already fills, that window takes the moving
-    /// window's old zones (or its exact old frame if it wasn't in a zone), so the two trade places.
-    private static func swapPlan(for t: Target, into zones: Set<Int>, origin: Origin) -> (occupant: Occupant, zones: Set<Int>?, rect: CGRect?)? {
+    /// window's old zones, so the two trade places. If those are now covered (the moving window grew), or it
+    /// wasn't in a zone or came from elsewhere, it takes a free zone; with none left it's minimized rather than
+    /// left hidden underneath.
+    private static func swapPlan(for t: Target, into zones: Set<Int>, origin: Origin) -> (occupant: Occupant, destination: Destination)? {
         guard let occupant = occupant(of: zones, for: t) else { return nil }
         var before: CGRect?
         switch origin {
@@ -440,15 +452,19 @@ enum Engine {
         }
         if sameScreen, let old {
             let freed = old.subtracting(zones)
-            return freed.isEmpty ? nil : (occupant, freed, nil)
+            if !freed.isEmpty { return (occupant, .zones(freed)) }
         }
-        if sameScreen, let before {
-            return (occupant, nil, before)
-        }
-        // Coming from another screen or desktop: the other window moves to a free zone, if there is one.
         let taken = occupiedZones(for: t).union(zones)
-        guard let free = t.layout.zones.indices.first(where: { !taken.contains($0) }) else { return nil }
-        return (occupant, [free], nil)
+        guard let free = t.layout.zones.indices.first(where: { !taken.contains($0) }) else { return (occupant, .minimize) }
+        return (occupant, .zones([free]))
+    }
+
+    private static func minimizeDisplaced(_ t: Target) {
+        if let id = t.id {
+            recentlyMoved[id] = Date()
+            snapped[id] = nil
+        }
+        t.window.minimize()
     }
 
     /// The frontmost other window whose zones all lie inside `zones`, on the same desktop.

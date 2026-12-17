@@ -41,7 +41,7 @@ Snap windows into zones by key, by Shift-drag or in Mission Control, and draw yo
 - **Move through zones** with <kbd>⌃</kbd><kbd>⌥</kbd> + arrows, on even, uneven (¼ ½ ¼) and stacked layouts
 - **Grow and shrink** a window across zone edges
 - **Zone picker** (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>): one letter snaps, two letters span
-- **Snap onto a window and they swap places** instead of stacking (growing still overlaps)
+- **Snap onto a window and they swap places** instead of stacking. With no zone left for it, the other window is minimized (growing with the keyboard still overlaps)
 - Fill the screen, **center stage**, and per-window undo
 - Everything is also a `wingman://` link for scripts and Shortcuts
 
